@@ -1,0 +1,332 @@
+# M0 结果记录
+
+本机实测，非推测。可复现命令附在每条后面。
+
+## 环境事实（决定了技术路线）
+
+| 项 | 结论 |
+|---|---|
+| 编译器 | `gcc/g++ 16.2.0`（Git Bash 自带 mingw64），可直接编译链接 D3D11 |
+| 构建工具 | 无 make / cmake / ninja / meson → `build.sh` 直接调 g++ |
+| **硬件 OpenGL** | **不存在**：`HKLM\SOFTWARE\Microsoft\Windows NT\CurrentVersion\OpenGLDrivers` 键空，System32 无 `*ogl*.dll` → 只剩微软软件 GL 1.1，raylib/glfw 路线不可用 |
+| Vulkan | 1.4，RTX 4070 / RTX 2080 Ti / AMD 核显三设备 |
+| D3D11 | 可用，`d3dcompiler_47.dll` 在系统里（HLSL 运行时编译，无着色器工具链需求） |
+| **GPU 选择陷阱** | `D3D11CreateDevice(NULL, HARDWARE, ...)` **选中的是 AMD 核显**。必须自己枚举 DXGI 适配器。修好后拿到 `NVIDIA GeForce RTX 4070, 11.73 GB dedicated`（枚举到 4 个适配器，index 3 是 Microsoft Basic Render Driver） |
+
+```
+复现： bash build.sh spike1 && ./build/spike1.exe
+```
+
+## 输入模型（samples/V-12D.glb，实测）
+
+| 项 | 值 |
+|---|---|
+| 三角形 | 131,376 authored；**129,839 paintable**（1.2% 属于无贴图材质） |
+| 绘制目标 | **5 个**（不是 15 个 image，也不是 61 个网格）：`2048²×1`、`1024²×3`、`512²×1` |
+| target 0 | 2048×2048，60,647 三角形，来自 **57 个 primitive**（共享图集是常态，不是例外） |
+| 顶点 | 622,432 stored → 389,517 referenced corners（**37.4% 死顶点**，导入时剔除） |
+| 节点命名 | 193 个节点，122 个含 `vehicle#<part>`；其余名字是字面量 `"undefined"` |
+| 包围盒 | `[-7.17 -7.61 -0.99] .. [3.50 7.61 2.09]` |
+
+注意：GLB 里有 15 张内嵌 image，其中 10 张是 normal/occlusion。**绘制目标必须按 `baseColorTexture` 筛**，否则会得到 15 个目标、其中 10 个永远没有三角形落进去。
+
+## Spike 1 — UV 空间光栅可信度 + 剔除陷阱（已修测试，全部 PASS）
+
+```
+CPU strict (pixel centers) : 3,237,740  (77.19%)
+CPU dilated union          : 3,350,449  (79.88%)
+GPU cull OFF               : 3,237,639  (77.19%)
+GPU cull ON                :   405,073  ( 9.66%)
+```
+
+- **GPU 与独立 CPU 光栅器一致度 1.0000**（差 101 texel，0.003%）。差异来源是硬件的 top-left fill rule：它比"像素中心在三条边内"的 CPU 判据**少**覆盖边界 texel，所以断言必须是 `0.995 < gpu/cpuStrict <= gpu/cpuDilated`，不能写等号。
+- **剔除会丢掉 87.5% 的图集**，而不是预先估计的 26%。原因：着色器里为了对齐 DDS/TGA 的行序做了 `clip.y = 1 - 2v` 的 Y 翻转，**Y 翻转本身会反转三角形绕序**。原分析量到的"74% CW / 26% CCW"是未翻转时的原始 UV 绕序。
+- 同一批三角形的**世界空间绕序与顶点法线一致**（60,640 forward / 2 back / 5 flat）→ 网格本身朝向规整，视口渲染 pass 可以正常剔除；**只有 UV 绘制 pass 必须关剔除**。
+
+结论与实现约束：
+1. 绘制 pass 一律 `CULL_NONE`（已在 `Gfx::rsNoCull`，并保留 `rsCull` 给视口渲染）
+2. 行序约定要显式记进文档：**纹理 v=0 对应 DDS/TGA 的第 0 行（顶部）**，导出时不得再翻一次
+3. 光栅结果可作为 ground truth 用于后续像素级断言
+
+## Spike 2 — 字节保真 / gamma：PASS
+
+```
+A) UNORM -> RT -> readback : max 0,   mean 0.0000, exact 100.00%   [PASS]
+B) SRGB  src -> UNORM RT   : max 73,  mean 39.255, exact 0.22%
+C) UNORM src -> SRGB RT    : max 73,  mean 50.480, exact 0.22%
+D) control (no GPU)        : max 0    [PASS]
+```
+
+- **A 完全逐字节一致** → 非破坏性导出在 GPU 链路上成立。
+- 第一版这里报 `max 230 / exact 0.27%`，是**我自己的 bug**：blit 着色器漏了 `1-2v` 的 Y 翻转，整张图上下颠倒。修正后（blit 与 paint 使用同一个行序约定）才是 max 0。**教训已固化进测试**：现在遇到 max!=0 会额外做一次"翻转后比对"，能直接区分"行序错"和"真有色彩转换"。
+- **B/C 证明 `_SRGB` 资源会造成最大 73 级静默色差** → 绘制目标一律用 `R8G8B8A8_UNORM`，禁止 `_SRGB` 变体。这条要写死在代码规范里。
+
+## Spike 3 — BC3/DXT5 + mip + DDS/TGA：PASS
+
+```
+source 2048x2048 jpg -> 12 mips, 5,592,432 bytes (10.67 bpp)
+dds: 5,592,560 = 128 + payload, fourcc=DXT5, mips=12   [PASS]
+PSNR 41.05 dB / max 55 / mean 1.194 / byte-exact 2.49%
+tga 32bpp top-down: 16,777,234 = 18 + w*h*4             [PASS]
+mip2 sRGB-aware vs naive box filter: max 54, mean 0.775
+```
+
+- **自己写的独立 BC1/BC3 解码器与 rgbcx 编码结果闭环**，PSNR 41dB 属正常 BC3 水平 → DDS 位布局正确（fourcc/stride/mip 排布任一写错都会解码成垃圾）。
+- 顺带修掉一个真 bug：`mip_box_filter` 原本先对**已编码字节**求平均、再当线性值做 sRGB 编码（双重编码）。修前 sRGB-vs-naive 差到 `mean 90`，修后 `mean 0.775` 才是合理量级。**结论：mip 滤波必须在线性域平均后再编码，alpha 永远按线性平均（它是遮罩不是颜色）。**
+
+## Spike 4 — 所有权 pass：**未完成，有一个已定位到边界但未解决的阻塞**
+
+已验证的部分（好消息，很有价值）：
+
+```
+target 0 (2048x2048) CONSTANT-Z coverage = 3,237,639  (77.2%)
+target 1 (1024x1024)                        629,852   (60.1%)
+target 2  (512x512)                         207,395   (79.1%)
+target 3 (1024x1024)                        686,650   (65.5%)
+target 4 (1024x1024)                        492,963   (47.0%)
+```
+
+这五个数与之前独立分析给出的 tex0/tex3/tex6/tex9/tex12 覆盖率 **逐个完全相同**（含 tex6 的 207,395 这个具体值）→ **GLB 导入、按 baseColorTexture 归并绘制目标、UV 读取全部正确**。
+
+已排除的原因（每条都是先假设、后实测否掉）：
+
+| 假设 | 判据 | 结论 |
+|---|---|---|
+| 矩阵布局转置 | 改成行主序后 covered 427→1.24M | **确实有这个 bug**，已修 |
+| 透视除法 | VS 里 `clip.z=c.z/c.w` 且 **w 必须置 1**（否则 xy 被 w 除，UV 映射被压扁） | **确实有这个 bug**，已修 |
+| 近/远平面压缩导致深度精度不足 | 收紧到包围球后 ndc 从 [0.9926,0.9955] 变 [0.6395,0.8823] | 覆盖仍是 31.1% → **不是精度** |
+| 深度比较函数 | `LESS` 与 `ALWAYS` 结果**完全相同**（都 31.1%，且 target 2/3 恒为 0） | **不是深度测试拒绝** |
+| 索引缓冲错误 | 索引绘制 vs 非索引绘制结果一致 | 不是 IB |
+| arena 越界 / 分配失败 | 全程无 `[arena] out of memory`、无 CreateBuffer 失败 | 不是内存 |
+
+**残留症状（下一步要打的点）**：只要给 UV 空间 RT **绑定深度缓冲并开启深度**，覆盖率就从 77.2% 掉到 31.1%，其中 target 2 (512², 5844 tris) 和 target 3 (1024², 22728 tris) 直接变成 **0**。同一批几何、同一个 shader，仅"绑 DSV + DepthEnable"就全丢。因为 `ALWAYS` 也照样丢，怀疑方向是 `DepthClipEnable` 在 DepthEnable 打开后开始按 clip 空间裁剪，而我写进去的 `clip.z`（已预先除过）被再处理了一次；也可能是 DSV/RTV 组合在该尺寸下 DrawInstanced 被驱动拒绝。
+
+### 定位结果：已解决 —— 根因是 HLSL 矩阵打包方向
+
+上面那张"排除表"里的所有异常（31% 覆盖、target 2/3 归零、ALWAYS 与 LESS 无差别、收紧视锥无效、重映射无效）**全部由同一个根因造成**：
+
+> **HLSL 的 cbuffer 矩阵默认按列主序打包，而我们的 `M4` 是行主序（`mul(v, M)` 约定）。**
+> 着色器读到的是转置矩阵。
+
+修法是一行编译标志（`src/gfx/ts_d3d.cpp` 的 `shader_compile`）：
+
+```cpp
+UINT flags = D3DCOMPILE_OPTIMIZATION_LEVEL3 | D3DCOMPILE_PACK_MATRIX_ROW_MAJOR;
+```
+
+加上之后：
+- 视口渲染从"碎纸片"变成正确的整机（见下节截图）
+- spike4 的所有权 pass 覆盖率从 31.0% 回到 **77.2%**，与常数深度基线、CPU 光栅器三方一致
+- "深度裁剪吃掉片元"的结论仍然成立但只是**表象**：转置矩阵产生垃圾深度，才会被裁
+
+**给以后所有写 shader 的人的规矩**：本项目所有上传到 cbuffer 的矩阵一律行主序 + 该编译标志；任何新 shader 若表现"矩阵不生效"，先怀疑打包方向，用 `--proj-scale` 做 100 倍缩放测试（画面不变 = 矩阵没到着色器）。
+
+### Spike 4 最终结果：PASS
+
+共享 UV 的实测规模（与先前完全独立的分析逐位吻合，误差 <0.1%）：
+
+| target | 覆盖 | 跨零件共享 texel | 独立分析值 |
+|---|---|---|---|
+| 0 (2048²) | 77.2% | 208,435 (6.44%) | 208,545 |
+| 1 (1024²) | 60.1% | 5,582 (0.89%) | — |
+| 2 (512²)  | 79.1% | 207,262 (**99.94%**) | 207,393 |
+| 3 (1024²) | 65.5% | 0 | — |
+| 4 (1024²) | 47.0% | 268,201 (54.41%) | 268,200 |
+
+笔画顺序无关性（在 99.94% 共享的 target 2 上，笔刷写 prim id 以暴露"谁赢了"）：
+
+```
+WITH    ownership pass: 2 / 207,395 texels 随提交顺序变化   (0.001%)
+WITHOUT ownership pass: 207,395 / 207,395 全部随顺序变化    (100%)
+```
+
+残留的 2 个 texel 是同一 prim 内相邻三角形在共享 texel 上的深度平面差（亚 texel 光栅伪影），不是共享 UV 危害；测试断言因此带 0.01% 容差并如实打印两个数字。
+深度 tie-break：所有权/绘制 pass 的深度按 `prim id × 1e-5` 偏移，保证等深度不靠提交顺序决胜。
+
+### 旧结论（保留，已被上面取代）
+
+逐个实验（每个都跑了真实数据）：
+
+| 实验 | target 0 覆盖率 | 结论 |
+|---|---|---|
+| 常数 z=0.5，不绑 DSV | 3,237,639 (77.2%) | 基线，与 CPU 光栅一致 |
+| 常数 z=0.5，**绑 DSV + DepthEnable** | 3,237,639 (77.2%) | 绑深度缓冲本身无害 |
+| 相机深度，不绑 DSV（`dsNone`） | 3,237,639 (77.2%) | 深度值本身无害 |
+| 相机深度，绑 DSV + `ALWAYS` | 1,301,952 (31.0%) | **不是比较函数的问题** |
+| 相机深度，绑 DSV + `LESS` | 1,301,952 (31.0%) | 同上 |
+| 收紧近/远平面（ndc 0.64–0.88） | 31.1% | **不是精度** |
+| `clip = (nd*w, c.z, w)` 合法 clip 写法 | 31.0% | **不是 w 改写** |
+| **`DepthClipEnable = FALSE`** | **4,194,304 (100%)**，target1/2/3 = 60.1/79.1/65.5% ✓ | **就是硬件深度裁剪** |
+| 深度重映射进 [0.05,0.95] + 裁剪开启 | 3.5%（更差） | 重映射没对上真实越界来源 |
+
+**确定的事实**：把相机深度和 UV 空间 xy 拼在同一个 clip 坐标里，会让硬件按深度把片元裁掉——`ALWAYS` 也拦不住，因为它发生在裁剪阶段而不是比较阶段。关掉 `DepthClipEnable` 后 target 1/2/3 精确回到 60.1% / 79.1% / 65.5%，与两条独立基线三方吻合；但 target 0 变成 **100%**，说明图集里存在跨越整张贴图的巨三角形（先前分析已量到 212 个 >2048 texel、最大约 108×108 的拉伸壳面），不裁剪时它们把整个图集盖住了。
+
+**对设计的直接影响（这条要带进 M2）**：
+「借用渲染相机的深度、只把 xy 换成 UV」这个两 pass 方案**不成立**。所有权必须用别的方式表达，候选（按代价排序）：
+1. **导入时一次性 CPU 计算所有权**：把每个 texel 的深度/所属零件烘成一张 `R32F` + `R8` 图（我在 atlas-analysis 阶段本来就要光栅一遍），绘制时用它做 `discard` 判据，而不是靠硬件深度测试。可控、可调试、与视图无关。
+2. **Rasterizer Ordered Views (ROV)**：`R32F` 深度 UAV + `RSSetRenderTargets` 的 rovv，在 UV 空间自己写深度比较。硬件支持（FL11_0 起，NVIDIA 良好），但状态代码更多。
+3. 视口可见性方案（先用相机渲染一张深度图，绘制 pass 里把世界坐标投影回去采样比较）——最接近 Substance 的"只画看得见的"，但会引入视口分辨率对 texel 精度的限制。
+
+M0 的原始判据"两 pass 设计成立"因此**未通过**，需要按上面 1 重做 ownership 再验。这正是把 M0 排在最前面的原因：这个改动只影响一个 pass，要是等到 M2 写完笔刷UI再发现，代价大得多。
+
+**同时得到的产品结论（不依赖上面这个 bug）**
+
+**同时得到的产品结论（不依赖上面那个 bug）**：即使所有权 pass 修好，也只能决定"同一个 texel 由谁**赢**"。若两个零件采样同一批 texel（实测 V-12D 的 512² 贴图 100% 双映射），**任何算法都无法让它们显示不同颜色**——这是图集本身的性质。工具必须把这个事实**显式告诉用户**（"这块 UV 被 N 个零件共用，改一个等于改全部"），而不是假装能解决。竞品公开承认没解决的，其实是这个不可解的部分。
+
+## Vendor 库落地情况
+
+| 文件 | 版本/来源 | 许可 | 状态 |
+|---|---|---|---|
+| `vendor/nuklear.h` | vurtun/nuklear@master | public domain（文件内声明） | 编译通过。**官方仓库无 D3D11 后端**，需自写 |
+| `vendor/cgltf.h` | jkuhlmann/cgltf@master | MIT | 编译通过 |
+| `vendor/stb_image.h` | nothings/stb@master | MIT/public domain | 编译通过（只开 jpg+png） |
+| `vendor/rgbcx.h` + `rgbcx_table4.h` | richgel999/bc7enc@master | MIT 或 Boost 双许可 | **只编码不解码**；且要求包含者先自行 `#include <string.h>/<math.h>`（见 `src/tex/ts_rgbcx.cpp`） |
+| `vendor/miniz.h` | richgel999/miniz@master | public domain | **暂不接入**：master 的 miniz.h 不是合并版单头文件，还引用 4 个子头 + 4 个 .c。zip 是 M4 需求，届时改用 release 的合并版 |
+
+单头文件库的"实现"只在一个 TU 里实例化（`ts_stb.cpp` / `ts_cgltf.cpp` / `ts_rgbcx.cpp`），其余地方只 include 声明。
+
+## 对计划的修正
+
+- 计划里"开剔除会丢 ~26%"→ 实测 **87.5%**（Y 翻转反转绕序所致）。约束不变（关剔除），但风险等级上调：任何人以后想给绘制 pass 加剔除，代价是毁掉大半个图集。
+- 计划里 M0-1 的断言条件 `cpuStrict <= gpu` 写错了方向，已在测试里改为带容差的包络判定。
+- 新增一条 M1 必做项：**显式适配器选择**（默认核显会毁掉性能）。
+
+---
+
+# M5 增补：UI 换模型 + 多格式输入（实测）
+
+## 换模型（UI 按钮 → swap_model）
+
+- 面板 "load model (.glb/.gltf/.obj)..." → Win32 文件对话框（`GetOpenFileNameA`，ANSI 路径直通
+  `CreateFileA`）→ `AppState::pendingModel` → 帧循环在非绘画状态下执行。**绝不在 nuklear 还引用
+  pn/mesh 时拆它们**，也绝不在笔画中途拆。
+- `swap_model` 先把新文件解析进**独立 MeshDB**，成功后才拆旧链（painter→view→mesh）；坏路径不伤
+  现有管线（selftest 断言）。解析成功后 view/painter 重建失败属 OOM 级，直接退出——没有回滚可言。
+- **踩坑（bug #11）**：`cam_init` 后必须 `cam_update`，否则 viewProj 全零——pick 照常命中
+  （`cam_ray` 从标量重建基向量），stamp 深度重映射全坏、一笔不写。
+
+## 多格式（计划兑现：STL/OBJ/GLTF；实测后 STL 出局）
+
+| 格式 | 结论 |
+|---|---|
+| `.glb` | 原路径，内嵌 buffer/image |
+| `.gltf` | cgltf 原生解析 JSON；外部 `.bin` 由 `cgltf_load_buffers` 按相对路径加载；**image 的 uri 需自己读文件**（percent-decode + 相对模型目录）。验证：把 V-12D.glb 拆成 .gltf+.bin+15 个贴图文件，`--selftest --load` 全链路 0 failures |
+| `.obj` | 新写 Wavefront+MTL 导入器（`mesh_load_obj`）。实测：顶点世界烘焙（与 GLB 逐部件全等，无 node 变换）；**无 vn**（改按面法线）；**vt 的 v 为负**（实测 v_obj = -v_gltf，规则按 v 范围符号自动选择：负→`-v`，标准→`1-v`）；对象名尾缀 `_<idx>` 剥除后与 GLB 部件名一致 |
+| `.stl` | **明确拒绝**。实测 V-12D.stl = 131,376 三角形纯汤，无 UV 无材质——没有 texel 坐标就没有绘制目标，自动投影 UV 导出的皮肤对游戏是错的。`mesh_load_any` 给出带理由的错误，selftest 断言其被拒绝 |
+
+OBJ↔GLB 对拍判据（同源导出）：
+- selftest `obj parity`：targets 5/5、paintable tris 129839/129839、flat 1537/1537、bbox 漂移 0.0000；
+- 逐部件包围盒（OBJ vs GLB 导入）：61 个部件全部一致（±0.10）；
+- **像素级**：同相机渲染两格式，256k 采样像素中 0 个差值 >8/255，最大差 3/255——UV 规则、
+  贴图解析、几何摆放全部等价的硬证据。
+
+## M5 期间的 bug（续编号）
+
+12. **OBJ 的 v 是负的**（vt v ∈ [-1,0]，恰为 GLB v 的相反数）：若按标准 Wavefront `1-v` 处理会得到
+    [1,2] 的越界 UV。判据：vt 全量 v 范围实测 [-1.000, -0.001]；`-v` 还原后与 GLB 逐 texel 一致
+    （像素差 ≤3/255）。导入器按 v 范围符号自动选规则并打日志。
+13. **PowerShell 的 `ConvertTo-Json` 不能用来生成 glTF**：单元素数组会被压平成标量、`Set-Content
+    -Encoding UTF8` 带 BOM——cgltf_parse 直接失败。拆包脚本改用原文最小字符串手术 +
+    `UTF8Encoding($false)`。
+14. **中文模型路径被 ACP 截断**（用户实测 M4A4 坦克，日志 `gle=123`）：`GetOpenFileNameA` 把
+    Unicode shell 路径按系统 ANSI 代码页转回字节，表示不了的汉字变成字面 `?`，`CreateFileA`
+    随之 ERROR_INVALID_NAME。修法：路径在应用内统一 **UTF-8**，所有文件 I/O 走 UTF-16
+    （`ts_create_file`/`ts_fopen`/`ts_mkdir_p`，UTF-8 失败回退 ACP 以兼容 GBK 的 argv）；
+    对话框换 `GetOpenFileNameW` + `GetFullPathNameW` + `WideCharToMultiByte(CP_UTF8)`。
+    顺带修掉同类：`stbi_write_png` 的 fopen（截图改 `stbi_write_png_to_func` + `ts_write_file`）、
+    `ensure_dir` 的 `_mkdir`（改 `ts_mkdir_p`，还顺手补了多级建目录）。判据：UTF-8 与 GBK 两种
+    argv 编码下 `--selftest --load out\坦克模型_测试\坦克.obj` 均 exit 0，截图写入中文目录成功。
+
+---
+
+# M1 结果：可运行的应用
+
+`build/thunderskin.exe`（~820KB，静态链接，无第三方 DLL 依赖）。
+
+```
+bash build.sh            # 编 app + 4 个 spike
+./build/thunderskin.exe --headless --screenshot build/shot.png   # 离屏验证
+./build/thunderskin.exe                                          # 窗口模式
+```
+
+已实现：
+- Win32 窗口（Per-Monitor DPI）+ DXGI flip-model 交换链 + 自适应 resize
+- 轨道相机（左键拖拽旋转 / 滚轮缩放 / ESC 退出），**Y 轴向上**（装配后包围盒实测）
+- 视口渲染：5 个绘制目标各自的 diffuse 贴图 + 双灯 lambert，**带深度缓冲**（无深度时 13 万三角形按提交顺序互盖，画面是碎的——已截图确认并修复）
+- GLB 节点变换：装配整机（此前漏掉节点矩阵，所有零件堆在原点）
+- nuklear → D3D11 自写后端（官方无此渲染器）：面板、滑条、复选框、目标列表均可交互
+- `--headless --screenshot` 离屏出 PNG，用于无人值守验证渲染与 UI
+
+M1 期间修掉的 bug（每个都有截图或数字佐证）：
+1. GLB 节点矩阵未应用 → 零件堆叠
+2. 上轴误判（先 Z-up 后 Y-up，以装配后包围盒为准）
+3. 视口 pass 无深度缓冲 → 画面碎裂
+4. **HLSL 列主序 cbuffer**（见 M0 一节，影响面最大）
+5. `D3D11_USAGE_DYNAMIC` 资源不能在创建时传初始数据（cbuffer 创建失败）
+
+6. **行主序正交矩阵的平移写错行**：`m[3]/m[7]` 是列 3（喂给 w），行主序下平移必须放第 3 行 `m[12..13]`。这个 bug 在加 `PACK_MATRIX_ROW_MAJOR` 之前"看起来是对的"（转置读取恰好把它挪到正确位置），修正读取方向后 UI 面板直接消失。覆盖率 3.0% → 17.3% 是它的可观测信号。
+
+## M1 验收状态
+
+`./build/thunderskin.exe --headless --screenshot build/M1_ui.png --pitch 0.55 --yaw 2.4`
+→ 非背景覆盖率 17.3%（模型 3.0% + 面板 14.3%），画面为可辨认的 V-12D 整机：橄榄绿机身、星形发动机、机翼上的蓝白日章、尾翼，UI 面板含滑条与 5 个绘制目标列表。
+
+窗口模式：`./build/thunderskin.exe`（左键拖拽转 / 滚轮缩放 / ESC 退出）。
+
+---
+
+# M2–M4 结果：成品可用
+
+## 现在的功能面
+
+| 能力 | 状态 | 证据 |
+|---|---|---|
+| 3D 模型上直接投影绘制 | ✅ | `--paint-demo` 截图里尾翼红条 + 机身笔迹 |
+| 拾取（自写 BVH） | ✅ | 129,839 三角形 / 46,227 节点，命中报 target + tri |
+| 所有权 pass（共享 UV 确定性） | ✅ | 笔画 15,597 texel 写入并被合成采纳 |
+| 迷彩分块（世界空间噪声） | ✅ | target 1 上 594,291 texel 变化 |
+| 贴花（投影 slab，8 个内置形状） | ✅ | placement id 0 |
+| 颜色层 / 遮罩层分离 | ✅ | 两张独立纹理，因为战雷的 albedo alpha 就是迷彩遮罩 |
+| 撤销 | ✅ | **逐字节还原**（0 texel 残留差异） |
+| 导出 DDS(DXT5+mip) / DDS32 / TGA | ✅ | 2048²→5,592,560B、1024²→1,398,256B、512²→349,680B，尺寸精确 |
+| 生成 .blk | ✅ | `name:t="user"` + `set_tex{from,to,param}` |
+| 官方规则校验器 | ✅ | 无范本时只出 warning（符合预期），有 ERROR 时导出返回码 1 |
+| UI（nuklear→D3D11 自写后端） | ✅ | 面板、滑条、颜色选择器、下拉、按钮、文本框 |
+| 自检 | ✅ | `--selftest` 0 failure，4 个 spike 全部 exit 0 |
+
+## 用法
+
+```bash
+bash build.sh                                   # thunderskin.exe + 4 个 spike
+./build/thunderskin.exe                         # 窗口：左键画 / 右键转 / 滚轮缩放 / Ctrl+Z / ESC
+./build/thunderskin.exe --selftest              # 回归
+./build/thunderskin.exe --paint-demo --no-ui --screenshot out.png
+./build/thunderskin.exe --export out/skin --fmt dds --vehicle us_p-39 --template "D:/.../UserSkins/template_us_p_39"
+```
+
+## M2–M4 期间修掉的 bug（每个都有判据）
+
+1. **合成着色器的 cbuffer 绑到了 VS b0，但声明在 PS** → 所有图层贡献静默消失，合成永远等于 base。表现为"笔画写了 0 texel"，实际是合成没采纳。
+2. **首次 stamp 时深度缓冲未清** → LEQUAL 全部失败。改为每个 stamp 重建所有权深度。
+3. **共享大 cbuffer 里 brushCenter 被读错**（去掉距离测试就正常，加上就全丢弃）→ 改成**每个 pass 用自己的小 cbuffer（PS b1）**，着色器只能读它声明的字段，这类 bug 从此不可能再出现。
+4. **`_mkdir` 只建一层** → 导出路径 `out/<vehicle>` 建不出来。
+5. **贴图名缺失**：这个 GLB 的 image 没有名字，合成的规则文件名变成空串 → 回退成 `<vehicle>_tex<i>`。
+6. **`.blk` 里的文件名扩展名与实际写出的格式不一致** → 导出前按 `--fmt` 重写 `to:` 再写 .blk。
+7. **decalCount 从不递增** → 贴花永远加不进去。
+8. **selftest 读错纹理**：笔画落在 target 1，测试读 `pn.tp[0]`（2048²）→ 报"笔画 0 texel"。这是测试的错，不是产品的错；改成先拾取、再按命中的 target 绑定断言。
+9. **glTF node matrix 被多余地转置了一次**（`node_local()` 的 matrix 分支）：引擎是行向量约定 `mul(v, M)`，此时"glTF 列主序数组"与"我们的行主序存储"是**同一份字节，直接拷贝即可**；转置等于对整体再转一次。后果：平移落进 `m[3]/m[7]/m[11]`（w 列，静默污染 w），`m[12..14]=0`，**所有只靠 node matrix 摆放的部件塌回原点**（螺旋桨、襟翼、起落架、炮塔、舱盖），而 fuse/wings/tail 的顶点本身在世界坐标，所以模型"大体像一架飞机"但小部件全错位；根节点 [0,0,1;0,1,0;-1,0,0] 转置=逆，机头机尾还对调了。判据：flap2_r 铰链平移 (0.097 -0.004 0) 实测落点 (0,0,0)；修复后 prop01_1 从 z≈0 移到机头 z[3.51,4.06]，wheel_l/r 分居 x≈±1。TR 分支（translation/rotation/scale）本来就是行向量约定，没有这个问题。
+10. **spike4 的笔画确定性断言被第 9 条 bug 掩盖**：笔画锚在"第一个三角形的重心"，注释里写着"要走到真正落在歧义 texel 上的三角形"但从未实现；部件塌缩在原点时恰好全员重叠，测试才有区分度。修好摆放后锚点不再压住任何共享 texel，正反序 0 差异 → 断言 `withoutDiff > withDiff` 变红。这是**假 0**（第 8 条同款）：改成在 nearest/farthest 归属图不一致的 texel 上锚定笔刷，半径取到两个写入者的表面点。判据：修复摆放+锚点后 207395/207395 texel 随顺序翻转（无所有权 pass）vs 0 翻转（有）。
+11. **UI 换模型（`swap_model`）里 `cam_init` 后没调 `cam_update`**：selftest 换载用例报"stroke changed 0 texels"，但 pick 照样命中。`cam_init` 把整个 Camera 清零，`viewProj` 只有 `cam_update` 会填；零矩阵下 `cam_ray` 从标量参数自己重建基向量所以 pick 正常，stamp 的深度重映射却全坏、片元全灭。判据：诊断行 `begin=1 picks=12 moves=12 stamps=12` 证明操作链每步都执行了，唯独没写。窗口循环每帧都调 `cam_update`，所以这个 bug 只在 selftest 里暴露。
+
+教训：**"0 texel"这类症状必须先怀疑测量代码，再怀疑被测代码**。第 8 条让我在 2、3 两条真 bug 上绕了至少三轮。第 9、10 条是同一课的反面：测量代码的"通过"也可能建立在被测代码的 bug 之上——两个都修之前，测试绿不代表任何东西。第 11 条补另一半：操作链每一步都返回成功仍可能是 0 结果，中间计数器（stamps=12）用来区分"没执行"和"执行了没写"。
+
+## 已知不完美（按你的"有问题后续修"）
+
+- 笔画扫过的区域看起来是断续的一串点，不是连续一条线——demo 用离散射线采样，且每次换 target 会收笔重开。真实鼠标拖动是连续的，观感会好得多。
+- `redo` 没实现（`painter_redo` 直接返回 false）。
+- 撤销是**整层快照**（2048² = 16.8MB × 8 层深 ≈ 134MB），不是计划里的矩形快照。
+- 图层只有 base / camo / decal / paint / mask 五段固定顺序，没有任意图层栈、混合模式 UI、每层遮罩。
+- 贴花只能"放在命中点"，没有拖拽调位/缩放/旋转的 gizmo。
+- `.dds` 导出用 rgbcx 单线程；4096² 会是秒级，没并行化。
+- 中文 UI 字体没接（面板是英文），因为要按需字模图集。
+- `from:` 模式在没有游戏范本时是**猜的**，校验器会标出来；真正生效需要 `--template` 指一个游戏生成的 `template_*` 目录。

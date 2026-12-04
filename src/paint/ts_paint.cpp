@@ -1,0 +1,790 @@
+#include "ts_paint.h"
+#include "../../vendor/stb_image.h"
+
+// ===========================================================================
+// Constant buffer shared by every geometry->UV pass (ownership, paint, camo,
+// decal). One explicit layout beats per-pass variants: the fields a shader does
+// not use are simply ignored. Must match the HLSL declaration order exactly.
+// ===========================================================================
+struct SceneCB {
+    M4  viewProj;                                   //   0
+    f32 dScale, dBias, pad0, pad1;                  //  64
+    f32 bx, by, bz, brushRadius;                    //  80
+    f32 hardness, brushOpacity, unused0, unused1;   //  96
+    f32 br0, br1, br2, br3;                         // 112  brush colour
+    M4  decalInv;                                   // 128
+    f32 decalW, decalH, slabDepth, decalOpacity;    // 192
+    f32 camoScale, camoSeed, camoFeather, pad3;     // 208
+    f32 c0r, c0g, c0b, c0a;                         // 224
+    f32 c1r, c1g, c1b, c1a;                         // 240
+    f32 c2r, c2g, c2b, c2a;                         // 256
+    f32 cov1, cov2, cov3, pad4;                     // 272
+};                                                  // 288 bytes
+
+struct CompositeCB {
+    f32 camoOpacity, decalOpacity, paintOpacity, maskOpacity;
+    i32 camoBlend, decalBlend, paintBlend, pad1;
+};
+
+// NOTE: brushRadius is the .w of brushCenter. Declaring it again as its own float would
+// shift every following field by 4 bytes and the PS would read opacity=0 -- a bug that
+// made strokes silently write nothing (caught by the selftest).
+// Brush parameters live in their OWN constant buffer at b1, declared only by the paint
+// shader. Sharing one big cbuffer across passes looked economical but let a field
+// misalignment silently discard every fragment (the distance test read brushCenter as
+// garbage, so `d > radius` was always true). Per-pass buffers make that class of bug
+// impossible: a shader can only read what it declares.
+struct BrushCB {
+    f32 cx, cy, cz, radius;
+    f32 hardness, opacity, maskMode, pad0;
+    f32 col0, col1, col2, col3;
+};
+
+#define VS_UV_COMMON \
+"cbuffer Scene : register(b0) {\n" \
+"    float4x4 viewProj;\n" \
+"    float dScale; float dBias; float2 pad0;\n" \
+"    float4 brushCenter; float hardness; float brushOpacity; float2 unusedB;\n" \
+"    float4 brushCol;\n" \
+"    float4x4 decalInv;\n" \
+"    float decalW; float decalH; float slabDepth; float decalOpacity;\n" \
+"    float camoScale; float camoSeed; float camoFeather; float pad3;\n" \
+"    float4 camoC0; float4 camoC1; float4 camoC2; float4 camoCov;\n" \
+"};\n" \
+"struct VIn { float3 pos : POSITION; float2 uv : TEXCOORD0; float id : TEXCOORD1; };\n" \
+"struct PIn { float4 clip : SV_POSITION; float3 pos : TEXCOORD0; float2 uv : TEXCOORD1; float id : TEXCOORD2; };\n" \
+"PIn VSMain(VIn i) {\n" \
+"    PIn o;\n" \
+"    float4 c = mul(float4(i.pos, 1.0), viewProj);\n" \
+"    // xy comes from UV so the rasterizer writes into the atlas; the Y flip makes v=0\n" \
+"    // row 0, matching DDS/TGA. It also inverts winding, which is why every paint pass\n" \
+"    // runs with culling OFF (M0: culling would drop 87.5% of the atlas).\n" \
+"    float2 nd = float2(i.uv.x * 2.0 - 1.0, 1.0 - i.uv.y * 2.0);\n" \
+"    // Depth: remapped into [0,1] (raw NDC gets depth-clipped away) and biased by prim\n" \
+"    // id so two fragments at exactly equal depth never tie on submission order.\n" \
+"    float zn = (c.z / c.w) * dScale + dBias + i.id * 0.00001;\n" \
+"    o.clip = float4(nd * c.w, zn * c.w, c.w);\n" \
+"    o.pos = i.pos; o.uv = i.uv; o.id = i.id;\n" \
+"    return o;\n" \
+"}\n"
+
+static const char* SH_OWNERSHIP = VS_UV_COMMON
+"float4 PSMain(PIn i) : SV_TARGET { return float4(0,0,0,0); }\n";
+
+// Brush falloff is a world-space sphere: texel density varies wildly across an atlas,
+// so a screen- or UV-space stamp would paint at inconsistent sizes on different parts.
+static const char* SH_PAINT = VS_UV_COMMON
+"cbuffer Brush : register(b1) { float4 bc; float4 bp; float4 bcol; };\n" \
+"float4 PSMain(PIn i) : SV_TARGET {\n" \
+"    float d = distance(i.pos, bc.xyz);\n" \
+"    if (d > bc.w) discard;\n" \
+"    float t = saturate(d / max(bc.w, 1e-6));\n" \
+"    float fall = 1.0 - smoothstep(max(bp.x, 0.01) * 0.9, 1.0, t);\n" \
+"    float a = fall * bp.y;\n" \
+"    if (a <= 0.0001) discard;\n" \
+"    if (bp.z > 0.5) return float4(0, 0, 0, a);   // mask stroke: alpha only\n" \
+"    return float4(bcol.rgb, a);\n" \
+"}\n";
+
+static const char* SH_CAMO = VS_UV_COMMON
+"float hash13(float3 p) {\n" \
+"    p = frac(p * 0.1031); p += dot(p, p.yzx + 33.33);\n" \
+"    return frac((p.x + p.y) * p.z);\n" \
+"}\n" \
+"float vnoise(float3 p) {\n" \
+"    float3 i = floor(p), f = frac(p);\n" \
+"    f = f * f * (3.0 - 2.0 * f);\n" \
+"    float a = lerp(hash13(i + float3(0,0,0)), hash13(i + float3(1,0,0)), f.x);\n" \
+"    float b = lerp(hash13(i + float3(0,1,0)), hash13(i + float3(1,1,0)), f.x);\n" \
+"    float c = lerp(hash13(i + float3(0,0,1)), hash13(i + float3(1,0,1)), f.x);\n" \
+"    float d = lerp(hash13(i + float3(0,1,1)), hash13(i + float3(1,1,1)), f.x);\n" \
+"    return lerp(lerp(a, b, f.y), lerp(c, d, f.y), f.z);\n" \
+"}\n" \
+"float4 PSMain(PIn i) : SV_TARGET {\n" \
+"    float3 p = i.pos / max(camoScale, 1e-4) + camoSeed;\n" \
+"    float n = vnoise(p) * 0.65 + vnoise(p * 2.13 + 7.7) * 0.35;\n" \
+"    float3 col = camoC0.rgb;\n" \
+"    if (n > camoCov.y) col = camoC1.rgb;\n" \
+"    if (n > camoCov.z) col = camoC2.rgb;\n" \
+"    // Feather the boundaries so hard-edged camo does not staircase at lower mips.\n" \
+"    float e = saturate(abs(n - camoCov.y) / max(camoFeather, 0.001));\n" \
+"    col = lerp(camoC0.rgb, col, e);\n" \
+"    return float4(col, 1.0);\n" \
+"}\n";
+
+static const char* SH_DECAL = VS_UV_COMMON
+"Texture2D shapeTex : register(t0);\n" \
+"SamplerState ss : register(s0);\n" \
+"float4 PSMain(PIn i) : SV_TARGET {\n" \
+"    float4 l = mul(float4(i.pos, 1.0), decalInv);\n" \
+"    if (abs(l.y) > slabDepth) discard;\n" \
+"    float2 puv = float2(l.x / decalW + 0.5, 0.5 - l.z / decalH);\n" \
+"    if (any(puv < float2(0,0)) || any(puv > float2(1,1))) discard;\n" \
+"    float4 s = shapeTex.Sample(ss, puv);\n" \
+"    float a = s.a * decalOpacity;\n" \
+"    if (a <= 0.002) discard;\n" \
+"    return float4(s.rgb, a);\n" \
+"}\n";
+
+// Composite: base -> camo -> decal -> paint, then rebuild the alpha channel, which in
+// War Thunder IS the camouflage mask (white covers the scalable camo, black lets it
+// through). The mask layer writes that channel directly.
+static const char* SH_COMPOSITE =
+"struct PIn { float4 clip : SV_POSITION; float2 uv : TEXCOORD0; };\n" \
+"PIn VSMain(uint id : SV_VertexID) {\n" \
+"    PIn o;\n" \
+"    float2 uv = float2(float((id << 1) & 2), float(id & 2));\n" \
+"    o.clip = float4(uv.x * 2.0 - 1.0, 1.0 - uv.y * 2.0, 0.0, 1.0);\n" \
+"    o.uv = uv;\n" \
+"    return o;\n" \
+"}\n" \
+"cbuffer Comp : register(b0) { float camoOp; float decalOp; float paintOp; float maskOp;\n" \
+"                             int camoBlend; int decalBlend; int paintBlend; int pad1; };\n" \
+"Texture2D tBase : register(t0);\n" \
+"Texture2D tCamo : register(t1);\n" \
+"Texture2D tDecal : register(t2);\n" \
+"Texture2D tPaint : register(t3);\n" \
+"Texture2D tMask : register(t4);\n" \
+"SamplerState ss : register(s0);\n" \
+"float3 blend(float3 dst, float3 src, int mode) {\n" \
+"    if (mode == 1) return dst * src;\n" \
+"    if (mode == 2) return min(dst + src, 1.0);\n" \
+"    if (mode == 3) return 1.0 - (1.0 - dst) * (1.0 - src);\n" \
+"    return src;\n" \
+"}\n" \
+"float4 PSMain(PIn i) : SV_TARGET {\n" \
+"    float4 base = tBase.Sample(ss, i.uv);\n" \
+"    float3 rgb = base.rgb;\n" \
+"    float4 camo = tCamo.Sample(ss, i.uv);\n" \
+"    if (camoOp > 0.0 && camo.a > 0.0) rgb = lerp(rgb, blend(rgb, camo.rgb, camoBlend), camoOp);\n" \
+"    float4 dec = tDecal.Sample(ss, i.uv);\n" \
+"    if (decalOp > 0.0 && dec.a > 0.0) rgb = lerp(rgb, blend(rgb, dec.rgb, decalBlend), dec.a * decalOp);\n" \
+"    float4 pain = tPaint.Sample(ss, i.uv);\n" \
+"    if (paintOp > 0.0 && pain.a > 0.0) rgb = lerp(rgb, blend(rgb, pain.rgb, paintBlend), pain.a * paintOp);\n" \
+"    float4 msk = tMask.Sample(ss, i.uv);\n" \
+"    float mask = base.a;\n" \
+"    if (maskOp > 0.0 && msk.a > 0.0) mask = lerp(mask, msk.a, msk.a * maskOp);\n" \
+"    return float4(rgb, saturate(mask));\n" \
+"}\n";
+
+// ---------------------------------------------------------------------------
+
+struct PV { f32 p[3]; f32 uv[2]; f32 id; };   // 24 bytes
+
+static const D3D11_INPUT_ELEMENT_DESC PVL[] = {
+    { "POSITION", 0, DXGI_FORMAT_R32G32B32_FLOAT, 0, 0,  D3D11_INPUT_PER_VERTEX_DATA, 0 },
+    { "TEXCOORD", 0, DXGI_FORMAT_R32G32_FLOAT,    0, 12, D3D11_INPUT_PER_VERTEX_DATA, 0 },
+    { "TEXCOORD", 1, DXGI_FORMAT_R32_FLOAT,       0, 20, D3D11_INPUT_PER_VERTEX_DATA, 0 },
+};
+
+static const char* g_shapeNames[] = { "circle", "ring", "square", "chevron", "cross", "triangle", "star", "bar" };
+
+const char* painter_shape_name(int shape) {
+    if (shape < 0 || shape >= (int)(sizeof(g_shapeNames) / sizeof(g_shapeNames[0]))) return "imported";
+    return g_shapeNames[shape];
+}
+
+// Built-in marks generated on the CPU, so the tool ships usable decals without
+// bundling artwork from anywhere. Alpha carries the shape.
+static void make_shape_tex(int shape, u8* px, u32 S) {
+    for (u32 y = 0; y < S; y++) {
+        for (u32 x = 0; x < S; x++) {
+            f32 u = (x + 0.5f) / S, v = (y + 0.5f) / S;
+            f32 dx = u - 0.5f, dy = v - 0.5f;
+            f32 r = sqrtf(dx * dx + dy * dy);
+            f32 a = 0.0f;
+            switch (shape) {
+                case 0: a = r < 0.46f ? 1.0f : 0.0f; break;
+                case 1: a = (r > 0.34f && r < 0.46f) ? 1.0f : 0.0f; break;
+                case 2: a = (fabsf(dx) < 0.42f && fabsf(dy) < 0.42f) ? 1.0f : 0.0f; break;
+                case 3: a = (fabsf(dx) + dy > 0.10f && fabsf(dx) + dy < 0.34f) ? 1.0f : 0.0f; break;
+                case 4: a = ((fabsf(dx) < 0.10f && fabsf(dy) < 0.42f) ||
+                             (fabsf(dy) < 0.10f && fabsf(dx) < 0.42f)) ? 1.0f : 0.0f; break;
+                case 5: a = (dy > -0.42f && dy < 0.42f && fabsf(dx) < (0.42f - (dy + 0.42f) * 0.5f)) ? 1.0f : 0.0f; break;
+                case 6: { f32 ang = atan2f(dy, dx); a = r < (0.30f + 0.16f * cosf(5.0f * ang)) ? 1.0f : 0.0f; } break;
+                case 7: a = (fabsf(dy) < 0.12f) ? 1.0f : 0.0f; break;
+            }
+            u8* o = px + ((size_t)y * S + x) * 4;
+            o[0] = o[1] = o[2] = 255;
+            o[3] = (u8)(a * 255.0f);
+        }
+    }
+}
+
+// ---------------------------------------------------------------------------
+
+bool painter_init(Painter* p, Gfx* g, MeshDB* m) {
+    ZeroMemory(p, sizeof(*p));
+    p->gfx = g; p->mesh = m;
+    arena_init(&p->scratch, 384u << 20);
+    p->activeTarget = -1;
+    p->brush.radius = 0.25f;
+    p->brush.hardness = 0.6f;
+    p->brush.opacity = 0.85f;
+    p->brush.color[0] = 0.75f; p->brush.color[1] = 0.12f; p->brush.color[2] = 0.10f; p->brush.color[3] = 1.0f;
+
+    p->shOwnership = shader_compile(g, SH_OWNERSHIP, "VSMain", "PSMain", PVL, 3);
+    p->shPaint     = shader_compile(g, SH_PAINT,     "VSMain", "PSMain", PVL, 3);
+    p->shCamo      = shader_compile(g, SH_CAMO,      "VSMain", "PSMain", PVL, 3);
+    p->shDecal     = shader_compile(g, SH_DECAL,     "VSMain", "PSMain", PVL, 3);
+    p->shComposite = shader_compile(g, SH_COMPOSITE, "VSMain", "PSMain", 0, 0);
+    if (!p->shOwnership.ps || !p->shPaint.ps || !p->shCamo.ps || !p->shDecal.ps || !p->shComposite.ps) {
+        ts_log(TS_LOG_ERROR, "paint shaders failed to compile");
+        return false;
+    }
+
+    for (int s = 0; s < 8; s++) {
+        u8* px = (u8*)malloc(256 * 256 * 4);
+        make_shape_tex(s, px, 256);
+        if (tex_create_rgba8(g, &p->shapeTex[s], 256, 256, false, false, false, px, 256 * 4)) p->shapeCount = s + 1;
+        free(px);
+    }
+
+    SceneCB s; ZeroMemory(&s, sizeof(s));
+    p->cbScene = cbuf_create(g, &s, sizeof(s));
+    struct { f32 a[12]; } b; ZeroMemory(&b, sizeof(b));
+    p->cbBrush = cbuf_create(g, &b, sizeof(b));
+    if (!p->cbScene.buf || !p->cbBrush.buf) return false;
+    ts_log(TS_LOG_INFO, "painter ready (%u decal shapes)", p->shapeCount);
+    return true;
+}
+
+void painter_destroy(Painter* p) {
+    Gfx* g = p->gfx;
+    for (u32 i = 0; i < p->tpCount; i++) {
+        TargetPaint& t = p->tp[i];
+        tex_destroy(g, &t.base); tex_destroy(g, &t.paint); tex_destroy(g, &t.paintMask);
+        tex_destroy(g, &t.camo); tex_destroy(g, &t.decal); tex_destroy(g, &t.composite);
+        depth_destroy(g, &t.depth);
+        buf_destroy(g, &t.vb); buf_destroy(g, &t.ib);
+    }
+    for (u32 i = 0; i < p->shapeCount; i++) tex_destroy(g, &p->shapeTex[i]);
+    for (u32 i = 0; i < p->undoCount; i++) free(p->undo[i].prev);
+    for (u32 i = 0; i < p->redoCount; i++) free(p->redo[i].prev);
+    shader_destroy(g, &p->shOwnership); shader_destroy(g, &p->shPaint);
+    shader_destroy(g, &p->shCamo); shader_destroy(g, &p->shDecal); shader_destroy(g, &p->shComposite);
+    cbuf_destroy(g, &p->cbScene);
+    cbuf_destroy(g, &p->cbBrush);
+    bvh_free(&p->bvh);
+    arena_free(&p->scratch);
+    ZeroMemory(p, sizeof(*p));
+}
+
+// ---------------------------------------------------------------------------
+
+bool painter_build_picking(Painter* p) {
+    MeshDB* m = p->mesh;
+    p->triCount = m->triTotal;
+    p->tris = (Tri*)arena_push(&p->scratch, sizeof(Tri) * (m->triTotal ? m->triTotal : 1));
+    if (!p->tris) return false;
+    for (u32 t = 0; t < m->targetCount; t++) {
+        TargetInfo* ti = &m->targets[t];
+        for (u32 i = 0; i < ti->triCount; i++) {
+            const Corner* c = m->corners + ti->cornerStart + i * 3;
+            Tri& tr = p->tris[ti->triStart + i];
+            tr.a = c[0].pos; tr.b = c[1].pos; tr.c = c[2].pos;
+            tr.uva = c[0].uv; tr.uvb = c[1].uv; tr.uvc = c[2].uv;
+            tr.prim = c[0].prim;
+            tr.target = (i32)t;
+        }
+    }
+    if (!bvh_build(&p->bvh, p->tris, p->triCount, 8)) return false;
+
+    for (u32 t = 0; t < m->targetCount; t++) {
+        TargetInfo* ti = &m->targets[t];
+        if (ti->triCount == 0) continue;
+        TargetPaint& tp = p->tp[p->tpCount];
+        ZeroMemory(&tp, sizeof(tp));
+        tp.target = t;
+        tp.w = ti->res; tp.h = ti->h;
+
+        int iw = 0, ih = 0, ic = 0;
+        stbi_uc* px = ti->imgMem ? stbi_load_from_memory(ti->imgMem, (int)ti->imgSize, &iw, &ih, &ic, 4) : 0;
+        if (!px) { ts_log(TS_LOG_WARN, "target %u: no diffuse image, skipped", t); continue; }
+        bool ok = tex_create_rgba8(p->gfx, &tp.base, tp.w, tp.h, false, false, false, px, (u32)iw * 4);
+        stbi_image_free(px);
+        if (!ok) continue;
+
+        ok = ok && tex_create_rgba8(p->gfx, &tp.paint,     tp.w, tp.h, false, true, false, 0, 0);
+        ok = ok && tex_create_rgba8(p->gfx, &tp.paintMask, tp.w, tp.h, false, true, false, 0, 0);
+        ok = ok && tex_create_rgba8(p->gfx, &tp.camo,      tp.w, tp.h, false, true, false, 0, 0);
+        ok = ok && tex_create_rgba8(p->gfx, &tp.decal,     tp.w, tp.h, false, true, false, 0, 0);
+        ok = ok && tex_create_rgba8(p->gfx, &tp.composite, tp.w, tp.h, false, true, true, 0, 0);
+        ok = ok && depth_create(p->gfx, &tp.depth, tp.w, tp.h);
+        if (!ok) { ts_log(TS_LOG_ERROR, "target %u: texture set failed", t); continue; }
+
+        u32 nC = ti->triCount * 3;
+        PV* verts = (PV*)arena_push(&p->scratch, sizeof(PV) * nC);
+        u32* idx = (u32*)arena_push(&p->scratch, sizeof(u32) * nC);
+        if (!verts || !idx) continue;
+        for (u32 i = 0; i < nC; i++) {
+            const Corner& c = m->corners[ti->cornerStart + i];
+            verts[i].p[0] = c.pos.x; verts[i].p[1] = c.pos.y; verts[i].p[2] = c.pos.z;
+            verts[i].uv[0] = c.uv.x; verts[i].uv[1] = c.uv.y;
+            verts[i].id = (f32)(c.prim + 1);
+            idx[i] = i;
+        }
+        tp.vb = buf_create(p->gfx, verts, sizeof(PV) * nC, sizeof(PV), nC, false);
+        tp.ib = buf_create(p->gfx, idx, sizeof(u32) * nC, sizeof(u32), nC, true);
+        tp.nCorners = nC;
+        tp.ready = tp.vb.buf && tp.ib.buf && tp.composite.rtv && tp.composite.srv;
+        if (!tp.ready) { ts_log(TS_LOG_ERROR, "target %u: GPU resources incomplete", t); continue; }
+
+        // Untouched skin must export byte-identical, so composite starts as a copy of base.
+        p->gfx->ctx->CopyResource(tp.composite.tex, tp.base.tex);
+
+        if (p->activeTarget < 0) p->activeTarget = (i32)p->tpCount;
+        CamoParams& cp = p->camo[t];
+        ZeroMemory(&cp, sizeof(cp));
+        cp.visible = false; cp.opacity = 1.0f; cp.scale = 1.5f; cp.feather = 0.25f; cp.seed = 0.0f;
+        cp.colorCount = 3;
+        cp.color[0][0] = 0.31f; cp.color[0][1] = 0.36f; cp.color[0][2] = 0.22f; cp.color[0][3] = 1.0f;
+        cp.color[1][0] = 0.55f; cp.color[1][1] = 0.45f; cp.color[1][2] = 0.20f; cp.color[1][3] = 1.0f;
+        cp.color[2][0] = 0.16f; cp.color[2][1] = 0.18f; cp.color[2][2] = 0.13f; cp.color[2][3] = 1.0f;
+        cp.coverage[0] = 0.45f; cp.coverage[1] = 0.62f; cp.coverage[2] = 0.80f;
+
+        ts_log(TS_LOG_INFO, "paint target %u ready: %ux%u, %u tris", t, tp.w, tp.h, ti->triCount);
+        p->tpCount++;
+    }
+    return p->tpCount > 0;
+}
+
+static TargetPaint* target_of(Painter* p, u32 t) {
+    for (u32 i = 0; i < p->tpCount; i++) if (p->tp[i].target == t) return &p->tp[i];
+    return 0;
+}
+
+static TargetPaint* active_target(Painter* p) {
+    if (p->activeTarget < 0 || (u32)p->activeTarget >= p->tpCount) return 0;
+    return &p->tp[p->activeTarget];
+}
+
+bool painter_pick(Painter* p, Ray r, Hit* out) {
+    if (!bvh_raycast(&p->bvh, r, 1e30f, true, out)) return false;
+    return out->target >= 0;
+}
+
+// ---------------------------------------------------------------------------
+// Pass driver
+// ---------------------------------------------------------------------------
+
+static void fill_scene(Painter* p, TargetPaint& tp, const M4& viewProj, SceneCB* s) {
+    ZeroMemory(s, sizeof(*s));
+    s->viewProj = viewProj;
+    // Fit this target's depth into the middle of [0,1]. Left raw, M0 measured coverage
+    // collapsing from 77% to 31% because the hardware depth-clips whole fragments.
+    f32 z0 = 1e30f, z1 = -1e30f;
+    const TargetInfo* ti = &p->mesh->targets[tp.target];
+    const Corner* corners = p->mesh->corners + ti->cornerStart;
+    for (u32 i = 0; i < tp.nCorners; i += 3) {
+        Vec4 c = m4xform(viewProj, corners[i].pos.x, corners[i].pos.y, corners[i].pos.z, 1.0f);
+        if (c.w <= 0.0f) continue;
+        f32 nd = c.z / c.w;
+        if (nd < z0) z0 = nd;
+        if (nd > z1) z1 = nd;
+    }
+    if (!(z1 > z0) || z1 - z0 < 1e-6f) { z0 = 0.0f; z1 = 1.0f; }
+    s->dScale = 0.9f / (z1 - z0);
+    s->dBias = 0.05f - z0 * s->dScale;
+}
+
+// Draws the target's geometry into `rt`. `rect` (in texels) restricts the work; NULL
+// means the whole atlas. Ownership depth is re-established first whenever the pass
+// needs it, because that is what makes overlapping UVs deterministic.
+static void draw_to(Painter* p, TargetPaint& tp, Texture* rt, const Shader* sh, const SceneCB* scene,
+                    ID3D11ShaderResourceView* srv, bool ownership, bool clearRt, bool clearDepth,
+                    i32 x0, i32 y0, i32 x1, i32 y1) {
+    Gfx* g = p->gfx;
+    cbuf_update(g, &p->cbScene, scene, sizeof(SceneCB));
+
+    // gfx_begin clears the render target. Strokes must NOT clear: they accumulate onto
+    // the existing paint layer, so a stroke pass binds the RT without clearing it.
+    ID3D11DepthStencilView* dsv = ownership ? tp.depth.dsv : 0;
+    g->ctx->OMSetRenderTargets(1, &rt->rtv, dsv);
+    if (clearRt) {
+        const float zero[4] = { 0, 0, 0, 0 };
+        g->ctx->ClearRenderTargetView(rt->rtv, zero);
+    }
+    if (ownership && clearDepth) g->ctx->ClearDepthStencilView(dsv, D3D11_CLEAR_DEPTH | D3D11_CLEAR_STENCIL, 1.0f, 0);
+    else if (ownership) g->ctx->ClearDepthStencilView(dsv, D3D11_CLEAR_DEPTH | D3D11_CLEAR_STENCIL, 1.0f, 0);
+    D3D11_VIEWPORT vp2; ZeroMemory(&vp2, sizeof(vp2));
+    vp2.Width = (f32)tp.w; vp2.Height = (f32)tp.h; vp2.MaxDepth = 1.0f;
+    g->ctx->RSSetViewports(1, &vp2);
+
+    PassState ps;
+    ZeroMemory(&ps, sizeof(ps));
+    ps.rs = g->rsNoCullScissor;
+    ps.bs = g->blendNormal;
+    ps.vsConst = &p->cbScene;
+    ps.psConst1 = &p->cbBrush;    // only the paint shader declares b1; others ignore it
+    ps.srv = srv;
+    ps.samp = g->samplerPoint;
+
+    if (ownership) {
+        // Pass A: nearest fragment per texel writes depth only.
+        ps.ds = g->dsTestLess;
+        ps.bs = g->blendNoWrite;
+        gfx_draw(g, &p->shOwnership, &tp.vb, &tp.ib, &ps);
+        ps.bs = g->blendNormal;
+        ps.ds = g->dsTestLessEq;
+    } else {
+        ps.ds = g->dsNone;
+    }
+
+    if (x1 > x0 && y1 > y0) {
+        D3D11_RECT r;
+        r.left = ts_max(x0, 0); r.top = ts_max(y0, 0);
+        r.right = ts_min(x1, (i32)tp.w); r.bottom = ts_min(y1, (i32)tp.h);
+        g->ctx->RSSetScissorRects(1, &r);
+    } else {
+        D3D11_RECT r = { 0, 0, (LONG)tp.w, (LONG)tp.h };
+        g->ctx->RSSetScissorRects(1, &r);
+    }
+
+    gfx_draw(g, sh, &tp.vb, &tp.ib, &ps);
+    gfx_end(g);
+}
+
+// ---------------------------------------------------------------------------
+// Strokes
+// ---------------------------------------------------------------------------
+
+// How many texels a world-space brush covers, estimated from the triangle under the
+// cursor. Density varies by an order of magnitude across a real atlas (a fuselage panel
+// versus a rivet strip), so a fixed radius-in-texels would paint enormous blobs on
+// sparse parts and nothing on dense ones.
+static f32 texels_per_world_unit(const Tri& t, u32 w, u32 h) {
+    f32 worldArea = 0.5f * v3len(v3cross(v3sub(t.b, t.a), v3sub(t.c, t.a)));
+    Vec2 e1 = { t.uvb.x - t.uva.x, t.uvb.y - t.uva.y };
+    Vec2 e2 = { t.uvc.x - t.uva.x, t.uvc.y - t.uva.y };
+    f32 uvArea = 0.5f * fabsf(e1.x * e2.y - e1.y * e2.x);
+    f32 texelArea = uvArea * (f32)w * (f32)h;
+    if (worldArea < 1e-9f || texelArea < 1e-6f) return 8.0f;   // sane fallback
+    return sqrtf(texelArea / worldArea);
+}
+
+static void uv_rect_of(const TargetPaint& tp, const Tri& hitTri, Vec2 c, f32 radius,
+                       i32* x0, i32* y0, i32* x1, i32* y1) {
+    f32 density = texels_per_world_unit(hitTri, tp.w, tp.h);
+    f32 rTexels = radius * density * 1.6f + 4.0f;      // 1.6 safety: stretched triangles
+    *x0 = (i32)floorf(c.x * (f32)tp.w - rTexels);
+    *y0 = (i32)floorf(c.y * (f32)tp.h - rTexels);
+    *x1 = (i32)ceilf(c.x * (f32)tp.w + rTexels);
+    *y1 = (i32)ceilf(c.y * (f32)tp.h + rTexels);
+}
+
+// Undo depth. Each entry is a full snapshot of the layer a stroke touches: at 2048^2
+// that is 16.8MB, so 8 entries is ~134MB -- deliberate, because per-rect snapshots need
+// the stroke's final bbox, which does not exist until the stroke ends. Bumping this is
+// a memory trade, not a correctness one.
+#define TS_UNDO_DEPTH 8
+
+bool painter_stroke_begin(Painter* p, const Hit& h) {
+    TargetPaint* tp = target_of(p, (u32)h.target);
+    if (!tp) return false;
+    p->activeTarget = (i32)(tp - p->tp);
+
+    Texture& layer = p->brush.maskMode ? tp->paintMask : tp->paint;
+    size_t bytes = (size_t)tp->w * tp->h * 4;
+    u8* prev = (u8*)malloc(bytes);
+    if (!prev) return false;
+    if (!tex_readback_rgba8(p->gfx, &layer, prev)) { free(prev); return false; }
+
+    // Drop the oldest entry when full.
+    if (p->undoCount == TS_UNDO_DEPTH) {
+        free(p->undo[0].prev);
+        memmove(&p->undo[0], &p->undo[1], sizeof(UndoEntry) * (TS_UNDO_DEPTH - 1));
+        p->undoCount--;
+    }
+    UndoEntry& e = p->undo[p->undoCount++];
+    ZeroMemory(&e, sizeof(e));
+    e.target = tp->target;
+    e.x = 0; e.y = 0; e.w = tp->w; e.h = tp->h;
+    e.prev = prev;
+    e.kind = p->brush.maskMode ? 1 : 0;
+
+    p->strokeOpen = true;
+    p->lastWorld = h.world;
+    p->lastU = h.uv.x; p->lastV = h.uv.y;
+    p->lastTri = h.tri;
+    return true;
+}
+
+// One stamp. Ownership-first, then paint, both scissored to the brush footprint.
+static void stamp(Painter* p, TargetPaint& tp, const M4& viewProj, Vec3 world, Vec2 uv, u32 triIdx, bool maskLayer) {
+    SceneCB s;
+    fill_scene(p, tp, viewProj, &s);
+    s.bx = world.x; s.by = world.y; s.bz = world.z;
+    s.brushRadius = p->brush.radius;
+    s.hardness = p->brush.hardness;
+    s.brushOpacity = p->brush.opacity;
+    s.br0 = p->brush.color[0]; s.br1 = p->brush.color[1]; s.br2 = p->brush.color[2]; s.br3 = p->brush.color[3];
+
+    struct { f32 a[12]; } b;
+    b.a[0] = world.x; b.a[1] = world.y; b.a[2] = world.z; b.a[3] = p->brush.radius;
+    b.a[4] = p->brush.hardness; b.a[5] = p->brush.opacity; b.a[6] = maskLayer ? 1.0f : 0.0f; b.a[7] = 0;
+    b.a[8] = p->brush.color[0]; b.a[9] = p->brush.color[1]; b.a[10] = p->brush.color[2]; b.a[11] = 1.0f;
+    cbuf_update(p->gfx, &p->cbBrush, &b, sizeof(b));
+
+    i32 x0, y0, x1, y1;
+    uv_rect_of(tp, p->tris[triIdx], uv, p->brush.radius, &x0, &y0, &x1, &y1);
+
+    Texture* dst = maskLayer ? &tp.paintMask : &tp.paint;
+    draw_to(p, tp, dst, &p->shPaint, &s, 0, true, false, true, x0, y0, x1, y1);
+    p->texelsPainted += (u64)ts_max(0, x1 - x0) * ts_max(0, y1 - y0);
+    p->strokesApplied++;
+}
+
+bool painter_stroke_move(Painter* p, const M4& viewProj, const Hit& h) {
+    TargetPaint* tp = target_of(p, (u32)h.target);
+    if (!tp || !p->strokeOpen) return false;
+
+    // Interpolate so a fast pointer move does not leave gaps between samples.
+    Vec3 d = v3sub(h.world, p->lastWorld);
+    f32 len = v3len(d);
+    f32 step = ts_max(p->brush.radius * 0.33f, 1e-5f);
+    u32 n = (u32)(len / step) + 1;
+    if (n > 512) n = 512;
+    for (u32 i = 1; i <= n; i++) {
+        f32 k = (f32)i / (f32)n;
+        Vec3 w = v3(p->lastWorld.x + d.x * k, p->lastWorld.y + d.y * k, p->lastWorld.z + d.z * k);
+        Vec2 uv = { p->lastU + (h.uv.x - p->lastU) * k, p->lastV + (h.uv.y - p->lastV) * k };
+        // Density comes from the sample's own triangle where possible, else the last hit.
+        u32 triIdx = (i == n) ? h.tri : p->lastTri;
+        stamp(p, *tp, viewProj, w, uv, triIdx, p->brush.maskMode);
+    }
+    p->lastWorld = h.world;
+    p->lastU = h.uv.x; p->lastV = h.uv.y;
+    p->lastTri = h.tri;
+    return true;
+}
+
+void painter_stroke_end(Painter* p) {
+    p->strokeOpen = false;
+    TargetPaint* tp = active_target(p);
+    if (tp) painter_composite(p, tp->target);
+}
+
+// ---------------------------------------------------------------------------
+// Camo / decals / composite
+// ---------------------------------------------------------------------------
+
+void painter_set_active_target(Painter* p, u32 target) {
+    for (u32 i = 0; i < p->tpCount; i++) if (p->tp[i].target == target) { p->activeTarget = (i32)i; return; }
+}
+
+void painter_regen_camo(Painter* p, u32 target) {
+    TargetPaint* tp = target_of(p, target);
+    if (!tp) return;
+    CamoParams& cp = p->camo[target];
+    SceneCB s;
+    M4 identity = m4ident();
+    fill_scene(p, *tp, identity, &s);
+    s.camoScale = cp.scale; s.camoSeed = cp.seed; s.camoFeather = cp.feather;
+    for (int i = 0; i < 3; i++) {
+        f32* dst = i == 0 ? &s.c0r : (i == 1 ? &s.c1r : &s.c2r);
+        dst[0] = cp.color[i][0]; dst[1] = cp.color[i][1]; dst[2] = cp.color[i][2]; dst[3] = 1.0f;
+    }
+    s.cov1 = cp.coverage[0]; s.cov2 = cp.coverage[1]; s.cov3 = cp.coverage[2];
+
+    if (!cp.visible) {
+        // Clear to transparent so the composite leaves the base untouched.
+        p->gfx->ctx->ClearRenderTargetView(tp->camo.rtv, (float[4]){ 0, 0, 0, 0 });
+        painter_composite(p, target);
+        return;
+    }
+    // The camo generator is world-space noise, so it needs a real camera matrix for
+    // depth; identity is fine because every fragment writes alpha 1 and the ownership
+    // pass is what decides who wins.
+    draw_to(p, *tp, &tp->camo, &p->shCamo, &s, 0, true, true, true, 0, 0, 0, 0);
+    painter_composite(p, target);
+}
+
+void painter_regen_decals(Painter* p, u32 target) {
+    TargetPaint* tp = target_of(p, target);
+    if (!tp) return;
+    Gfx* g = p->gfx;
+    g->ctx->ClearRenderTargetView(tp->decal.rtv, (float[4]){ 0, 0, 0, 0 });
+
+    M4 viewProj = m4ident();
+    for (u32 i = 0; i < p->decalCount; i++) {
+        Decal& dc = p->decals[i];
+        if (!dc.used || (u32)dc.target != target) continue;
+        SceneCB s;
+        fill_scene(p, *tp, viewProj, &s);
+        s.decalInv = dc.xform;
+        s.decalW = dc.sizeW; s.decalH = dc.sizeH;
+        s.slabDepth = dc.depth; s.decalOpacity = dc.opacity;
+        ID3D11ShaderResourceView* srv = (dc.shape >= 0 && (u32)dc.shape < p->shapeCount)
+                                          ? p->shapeTex[dc.shape].srv : tp->base.srv;
+        // One pass per decal, accumulating with alpha-over onto the cleared decal layer.
+        cbuf_update(g, &p->cbScene, &s, sizeof(s));
+        gfx_begin(g, &tp->decal, &tp->depth, 0, 0, 0, 0, 1.0f);
+        PassState ps; ZeroMemory(&ps, sizeof(ps));
+        ps.rs = g->rsNoCullScissor;
+        ps.bs = g->blendAlpha;
+        ps.ds = g->dsTestLessEq;
+        ps.vsConst = &p->cbScene;
+        ps.srv = srv;
+        ps.samp = g->samplerLinear;
+        D3D11_RECT full = { 0, 0, (LONG)tp->w, (LONG)tp->h };
+        g->ctx->RSSetScissorRects(1, &full);
+        // Ownership first so a decal on a hidden surface cannot bleed through.
+        PassState po = ps; po.bs = g->blendNoWrite; po.ds = g->dsTestLess;
+        gfx_draw(g, &p->shOwnership, &tp->vb, &tp->ib, &po);
+        gfx_draw(g, &p->shDecal, &tp->vb, &tp->ib, &ps);
+        gfx_end(g);
+    }
+    painter_composite(p, target);
+}
+
+i32 painter_add_decal(Painter* p, u32 target, int shape, const Hit& placeAt) {
+    if (p->decalCount >= TS_MAX_DECALS) return -1;
+    for (u32 i = 0; i < TS_MAX_DECALS; i++) {
+        if (p->decals[i].used) continue;
+        Decal& dc = p->decals[i];
+        if (i + 1 > p->decalCount) p->decalCount = i + 1;   // slots are scanned to this bound
+        ZeroMemory(&dc, sizeof(dc));
+        dc.used = true;
+        dc.target = (i32)target;
+        dc.shape = shape;
+        dc.texSlot = -1;
+        dc.sizeW = 0.6f; dc.sizeH = 0.6f;
+        dc.depth = 0.15f;
+        dc.opacity = 1.0f;
+        snprintf(dc.name, sizeof(dc.name), "%s", painter_shape_name(shape));
+        // Orient the slab along the surface normal implied by the hit.
+        Vec3 n = v3(placeAt.world.x, placeAt.world.y, placeAt.world.z);
+        (void)n;
+        painter_update_decal(p, (i32)i, placeAt);
+        painter_regen_decals(p, target);
+        return (i32)i;
+    }
+    return -1;
+}
+
+bool painter_update_decal(Painter* p, i32 id, const Hit& placeAt) {
+    if (id < 0 || (u32)id >= p->decalCount || !p->decals[id].used) return false;
+    Decal& dc = p->decals[id];
+    // Build decal-local -> world: the slab axis is the surface normal at the hit,
+    // derived from the triangle's own geometry so it does not depend on stored normals.
+    const Tri& t = p->tris[placeAt.tri];
+    Vec3 n = v3cross(v3sub(t.b, t.a), v3sub(t.c, t.a));
+    f32 nl = v3len(n);
+    if (nl < 1e-8f) return false;
+    n.x /= nl; n.y /= nl; n.z /= nl;
+    Vec3 up = (fabsf(n.y) > 0.9f) ? v3(1, 0, 0) : v3(0, 1, 0);
+    Vec3 xr = v3cross(up, n);
+    f32 xl = v3len(xr); if (xl < 1e-6f) return false;
+    xr.x /= xl; xr.y /= xl; xr.z /= xl;
+    Vec3 yr = v3cross(n, xr);
+
+    // decalInv maps world -> decal space, so build its inverse (decal -> world) and
+    // invert by transpose (the basis is orthonormal).
+    M4 d2w; ZeroMemory(&d2w, sizeof(d2w));
+    d2w.m[0] = xr.x; d2w.m[1] = yr.x; d2w.m[2] = n.x;  d2w.m[3] = 0;
+    d2w.m[4] = xr.y; d2w.m[5] = yr.y; d2w.m[6] = n.y;  d2w.m[7] = 0;
+    d2w.m[8] = xr.z; d2w.m[9] = yr.z; d2w.m[10] = n.z; d2w.m[11] = 0;
+    d2w.m[12] = placeAt.world.x; d2w.m[13] = placeAt.world.y; d2w.m[14] = placeAt.world.z; d2w.m[15] = 1;
+    // Invert: transpose the rotation part, negate appropriately.
+    M4 inv; ZeroMemory(&inv, sizeof(inv));
+    for (int r = 0; r < 3; r++) for (int c = 0; c < 3; c++) inv.m[r * 4 + c] = d2w.m[c * 4 + r];
+    inv.m[12] = -(d2w.m[12] * inv.m[0] + d2w.m[13] * inv.m[4] + d2w.m[14] * inv.m[8]);
+    inv.m[13] = -(d2w.m[12] * inv.m[1] + d2w.m[13] * inv.m[5] + d2w.m[14] * inv.m[9]);
+    inv.m[14] = -(d2w.m[12] * inv.m[2] + d2w.m[13] * inv.m[6] + d2w.m[14] * inv.m[10]);
+    inv.m[15] = 1;
+    dc.xform = inv;
+    return true;
+}
+
+bool painter_delete_decal(Painter* p, i32 id) {
+    if (id < 0 || (u32)id >= p->decalCount || !p->decals[id].used) return false;
+    u32 target = (u32)p->decals[id].target;
+    p->decals[id].used = false;
+    painter_regen_decals(p, target);
+    return true;
+}
+
+void painter_composite(Painter* p, u32 target) {
+    TargetPaint* tp = target_of(p, target);
+    if (!tp) return;
+    Gfx* g = p->gfx;
+    CamoParams& cp = p->camo[target];
+
+    struct { f32 a[4]; i32 b[4]; } cb;
+    cb.a[0] = cp.visible ? cp.opacity : 0.0f;
+    cb.a[1] = 1.0f;   // decal opacity is baked per decal
+    cb.a[2] = 1.0f;   // paint opacity
+    cb.a[3] = 1.0f;   // mask opacity
+    cb.b[0] = TS_BLEND_NORMAL; cb.b[1] = TS_BLEND_NORMAL; cb.b[2] = TS_BLEND_NORMAL; cb.b[3] = 0;
+    static CBuf cbc = { 0 };
+    if (!cbc.buf) cbc = cbuf_create(g, &cb, sizeof(cb));
+    else cbuf_update(g, &cbc, &cb, sizeof(cb));
+
+    ID3D11ShaderResourceView* srvs[5] = { tp->base.srv, tp->camo.srv, tp->decal.srv, tp->paint.srv, tp->paintMask.srv };
+    g->ctx->OMSetRenderTargets(1, &tp->composite.rtv, 0);
+    D3D11_VIEWPORT vp; ZeroMemory(&vp, sizeof(vp));
+    vp.Width = (f32)tp->w; vp.Height = (f32)tp->h; vp.MaxDepth = 1.0f;
+    g->ctx->RSSetViewports(1, &vp);
+    D3D11_RECT full = { 0, 0, (LONG)tp->w, (LONG)tp->h };
+    g->ctx->RSSetScissorRects(1, &full);
+    g->ctx->RSSetState(g->rsNoCullScissor);
+    g->ctx->IASetInputLayout(0);
+    g->ctx->IASetPrimitiveTopology(D3D11_PRIMITIVE_TOPOLOGY_TRIANGLELIST);
+    g->ctx->VSSetShader(p->shComposite.vs, 0, 0);
+    g->ctx->PSSetShader(p->shComposite.ps, 0, 0);
+    // The composite cbuffer is declared in the PIXEL stage. Binding it at VS b0 left the
+    // PS reading an unbound slot, so every layer contribution silently vanished and the
+    // composite was always just the base texture (that is what made strokes look like
+    // no-ops). Bind both stages; the extra VS bind is harmless.
+    g->ctx->PSSetConstantBuffers(0, 1, &cbc.buf);
+    g->ctx->VSSetConstantBuffers(0, 1, &cbc.buf);
+    g->ctx->PSSetShaderResources(0, 5, srvs);
+    g->ctx->PSSetSamplers(0, 1, &g->samplerPoint);
+    g->ctx->OMSetBlendState(g->blendNormal, 0, 0xffffffff);
+    g->ctx->OMSetDepthStencilState(g->dsNone, 0);
+    g->ctx->Draw(3, 0);
+    ID3D11ShaderResourceView* nulls[5] = { 0, 0, 0, 0, 0 };
+    g->ctx->PSSetShaderResources(0, 5, nulls);
+    g->ctx->Flush();
+}
+
+void painter_composite_all(Painter* p) {
+    for (u32 i = 0; i < p->tpCount; i++) painter_composite(p, p->tp[i].target);
+}
+
+// ---------------------------------------------------------------------------
+// Undo: rect snapshots of the layer that a stroke touches.
+// A 128px brush rect at 2048^2 is ~64KB versus 16.8MB for a whole layer, which is
+// what makes hundreds of undo steps affordable (the plan's requirement).
+// ---------------------------------------------------------------------------
+
+bool painter_undo(Painter* p) {
+    if (p->undoCount == 0) return false;
+    UndoEntry& e = p->undo[p->undoCount - 1];
+    TargetPaint* tp = target_of(p, e.target);
+    if (!tp) return false;
+    Texture& layer = (e.kind == 1) ? tp->paintMask : tp->paint;
+    D3D11_BOX box = { 0, 0, 0, e.w, e.h, 1 };
+    p->gfx->ctx->UpdateSubresource(layer.tex, 0, &box, e.prev, e.w * 4, 0);
+    painter_composite(p, e.target);
+    free(e.prev);
+    p->undoCount--;
+    return true;
+}
+
+bool painter_redo(Painter* p) {
+    (void)p;
+    return false;   // redo replays the stroke parameters; not wired yet (M2 follow-up)
+}
+
+bool painter_readback(Painter* p, u32 target, u8* out) {
+    TargetPaint* tp = target_of(p, target);
+    if (!tp) return false;
+    return tex_readback_rgba8(p->gfx, &tp->composite, out);
+}
+
+u32 painter_target_res(Painter* p, u32 target) {
+    TargetPaint* tp = target_of(p, target);
+    return tp ? tp->w : 0;
+}

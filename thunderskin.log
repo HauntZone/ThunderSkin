@@ -1,0 +1,108 @@
+[  ok ]   adapter[0] AMD Radeon(TM) Graphics  dedicated 3.97 GB
+[  ok ]   adapter[1] NVIDIA GeForce RTX 2080 Ti  dedicated 21.71 GB
+[  ok ]   adapter[2] NVIDIA GeForce RTX 4070  dedicated 11.73 GB
+[  ok ]   adapter[3] Microsoft Basic Render Driver  dedicated 0.00 GB
+[  ok ] adapter: NVIDIA GeForce RTX 4070  vram: 11.73 GB  FL: 0xb000  debug layer: off
+[  ok ] scene graph: 61 mesh instances under 193 nodes
+[  ok ] loaded samples/V-12D.glb: 129839 tris / 5 targets / 79 prims / 193 nodes
+[  ok ] triangles: 131376 authored, 129839 paintable, 1537 untextured (7 prims)
+[  ok ]   untextured prim 22: node part 'blister1', 105 tris, color (0.50 0.50 0.50 / a 0.10)
+[  ok ]   untextured prim 45: node part 'fuse', 690 tris, color (0.50 0.50 0.50 / a 0.10)
+[  ok ]   untextured prim 52: node part 'wing_l', 243 tris, color (0.50 0.50 0.50 / a 0.10)
+[  ok ]   untextured prim 53: node part 'wing_l', 72 tris, color (0.63 0.00 0.00 / a 0.70)
+[  ok ]   untextured prim 63: node part 'wing_r', 243 tris, color (0.50 0.50 0.50 / a 0.10)
+[  ok ]   untextured prim 64: node part 'wing_r', 72 tris, color (0.00 0.54 0.35 / a 0.70)
+[  ok ]   untextured prim 74: node part 'rudder', 112 tris, color (0.00 0.00 0.00 / a 0.50)
+[  ok ] stored verts 622432 -> referenced corners 394128 (36.7% dead)
+[  ok ] bbox [-7.61 -0.99 -7.55] .. [7.61 2.13 4.06]
+[  ok ] nodes with vehicle#<part> names: 122 / 193
+[  ok ]   target 0: 2048x2048  tris   60647  prims 57  img 0  
+[  ok ]   target 1: 1024x1024  tris   27374  prims 7  img 3  
+[  ok ]   target 2: 512x512  tris    5844  prims 2  img 6  
+[  ok ]   target 3: 1024x1024  tris   22728  prims 2  img 9  
+[  ok ]   target 4: 1024x1024  tris   13246  prims 4  img 12  
+[  ok ]   target 0 VB pos x[-7.61..7.61] y[-0.99..2.13] z[-7.53..4.06] u[0.001..0.999]
+[  ok ] target 0 ready: 2048x2048 texture, 60647 tris
+[  ok ]   target 1 VB pos x[-0.67..0.67] y[-0.65..1.31] z[-4.48..1.80] u[0.004..0.996]
+[  ok ] target 1 ready: 1024x1024 texture, 27374 tris
+[  ok ]   target 2 VB pos x[-0.13..0.08] y[-0.58..1.14] z[-4.99..-1.97] u[0.002..0.998]
+[  ok ] target 2 ready: 512x512 texture, 5844 tris
+[  ok ]   target 3 VB pos x[-0.70..0.70] y[-0.70..0.70] z[2.14..3.68] u[0.004..0.996]
+[  ok ] target 3 ready: 1024x1024 texture, 22728 tris
+[  ok ]   target 4 VB pos x[-7.36..7.36] y[-0.95..1.02] z[-5.63..1.18] u[0.009..0.995]
+[  ok ] target 4 ready: 1024x1024 texture, 13246 tris
+[  ok ] untextured geometry ready: 1537 tris
+[  ok ] painter ready (8 decal shapes)
+[  ok ] bvh: 129839 tris / 46023 nodes
+[  ok ] paint target 0 ready: 2048x2048, 60647 tris
+[  ok ] paint target 1 ready: 1024x1024, 27374 tris
+[  ok ] paint target 2 ready: 512x512, 5844 tris
+[  ok ] paint target 3 ready: 1024x1024, 22728 tris
+[  ok ] paint target 4 ready: 1024x1024, 13246 tris
+[  ok ] nuklear backend ready: font C:\Windows\Fonts\segoeui.ttf @ 15px, atlas 512x128, ui scale 1.00
+[  ok ] obj: v=113634 vt=113634 vn=0 tris=119225 groups=100 objects=89 materials=14
+[  ok ] obj: vt v starts at -0.998 -> -v rule (this exporter writes -v_gltf)
+[  ok ] loaded D:\Downloads\␗_M4A4_(暂_编_第_1_大_队)\␗​M4A4_(暂​编​第_1_大​队).obj: 119225 tris / 14 targets / 100 prims / 89 nodes
+[  ok ]   target 0 VB pos x[-1.32..1.32] y[0.04..1.91] z[-3.39..2.82] u[0.001..0.997]
+[  ok ] target 0 ready: 2048x2048 texture, 87872 tris
+[  ok ]   target 1 VB pos x[-0.98..0.96] y[1.33..1.46] z[2.08..2.14] u[0.418..0.590]
+[  ok ] target 1 ready: 256x256 texture, 340 tris
+[  ok ]   target 2 VB pos x[-1.25..1.25] y[1.43..1.54] z[-3.03..2.12] u[0.154..0.604]
+[  ok ] target 2 ready: 2048x2048 texture, 36 tris
+[  ok ]   target 3 VB pos x[-0.98..0.96] y[1.33..1.46] z[2.13..2.16] u[0.023..0.483]
+[  ok ] target 3 ready: 256x256 texture, 284 tris
+[  ok ]   target 4 VB pos x[0.88..1.28] y[-0.03..1.07] z[-3.20..2.83] u[0.012..0.990]
+[  ok ] target 4 ready: 512x128 texture, 2820 tris
+[  ok ]   target 5 VB pos x[-1.02..1.02] y[1.07..2.81] z[-1.43..0.97] u[0.002..0.998]
+[  ok ] target 5 ready: 2048x1024 texture, 14528 tris
+[  ok ]   target 6 VB pos x[-0.48..0.51] y[1.88..2.46] z[-0.67..2.80] u[0.006..0.995]
+[  ok ] target 6 ready: 1024x256 texture, 2644 tris
+[  ok ]   target 7 VB pos x[-0.04..0.04] y[2.09..2.17] z[2.39..2.80] u[-0.007..6.396]
+[  ok ] target 7 ready: 128x512 texture, 72 tris
+[  ok ]   target 8 VB pos x[-0.56..0.44] y[1.26..2.22] z[0.02..2.32] u[0.005..0.998]
+[  ok ] target 8 ready: 1024x1024 texture, 3704 tris
+[  ok ]   target 9 VB pos x[-0.60..-0.00] y[2.72..3.01] z[-0.27..0.14] u[0.005..0.998]
+[  ok ] target 9 ready: 512x256 texture, 1482 tris
+[  ok ]   target 10 VB pos x[-0.48..-0.06] y[2.90..2.97] z[-0.03..0.11] u[0.288..0.988]
+[  ok ] target 10 ready: 256x128 texture, 736 tris
+[  ok ]   target 11 VB pos x[-0.62..-0.04] y[2.76..3.02] z[-0.54..1.12] u[0.004..0.996]
+[  ok ] target 11 ready: 512x512 texture, 1835 tris
+[  ok ]   target 12 VB pos x[-1.28..-0.88] y[-0.03..1.07] z[-3.20..2.83] u[0.012..0.990]
+[  ok ] target 12 ready: 512x128 texture, 2820 tris
+[  ok ]   target 13 VB pos x[0.39..0.41] y[2.81..3.74] z[-1.09..-1.07] u[0.009..0.016]
+[  ok ] target 13 ready: 2048x1024 texture, 52 tris
+[  ok ] painter ready (8 decal shapes)
+[  ok ] bvh: 119225 tris / 42665 nodes
+[  ok ] paint target 0 ready: 2048x2048, 87872 tris
+[  ok ] paint target 1 ready: 256x256, 340 tris
+[  ok ] paint target 2 ready: 2048x2048, 36 tris
+[  ok ] paint target 3 ready: 256x256, 284 tris
+[  ok ] paint target 4 ready: 512x128, 2820 tris
+[  ok ] paint target 5 ready: 2048x1024, 14528 tris
+[  ok ] paint target 6 ready: 1024x256, 2644 tris
+[  ok ] paint target 7 ready: 128x512, 72 tris
+[  ok ] paint target 8 ready: 1024x1024, 3704 tris
+[  ok ] paint target 9 ready: 512x256, 1482 tris
+[  ok ] paint target 10 ready: 256x128, 736 tris
+[  ok ] paint target 11 ready: 512x512, 1835 tris
+[  ok ] paint target 12 ready: 512x128, 2820 tris
+[  ok ] paint target 13 ready: 2048x1024, 52 tris
+[  ok ] triangles: 119225 authored, 119225 paintable, 0 untextured (0 prims)
+[  ok ] stored verts 113634 -> referenced corners 357675 (shared-vertex file)
+[  ok ] bbox [-1.32 -0.03 -3.39] .. [1.32 3.74 2.83]
+[  ok ] nodes with vehicle#<part> names: 89 / 89
+[  ok ]   target 0: 2048x2048  tris   87872  prims 75  img -1  textures/m4a4_sherman_body_c_m4a4_sherman_skin_body_c_us_camo_o
+[  ok ]   target 1: 256x256  tris     340  prims 2  img -1  textures/headlight_glass_c.jpg
+[  ok ]   target 2: 2048x2048  tris      36  prims 4  img -1  textures/m4a4_sherman_body_c_m4a4_sherman_skin_body_c_.jpg
+[  ok ]   target 3: 256x256  tris     284  prims 2  img -1  textures/headlight_glass_c.jpg
+[  ok ]   target 4: 512x128  tris    2820  prims 1  img -1  textures/us_m4a2_sherman_1944_track_c.jpg
+[  ok ]   target 5: 2048x1024  tris   14528  prims 5  img -1  textures/m4a4_sherman_turret_c_m4a4_sherman_skin_turret_c_us_ca
+[  ok ]   target 6: 1024x256  tris    2644  prims 2  img -1  textures/m4_sherman_late_gun_c_m4_sherman_late_skin_gun_c_us_ca
+[  ok ]   target 7: 128x512  tris      72  prims 1  img -1  textures/rifled_barrel_b_c_rifled_barrel_b_c.jpg
+[  ok ]   target 8: 1024x1024  tris    3704  prims 2  img -1  textures/mg_browning_m1919a4_c.jpg
+[  ok ]   target 9: 512x256  tris    1482  prims 2  img -1  textures/mg_browning_m2hb_mount_c_us_camo_olive.jpg
+[  ok ]   target 10: 256x128  tris     736  prims 1  img -1  textures/mg_browning_m2hb_ammo_c.jpg
+[  ok ]   target 11: 512x512  tris    1835  prims 1  img -1  textures/mg_browning_m2hb_c.jpg
+[  ok ]   target 12: 512x128  tris    2820  prims 1  img -1  textures/us_m4a2_sherman_1944_track_c.jpg
+[  ok ]   target 13: 2048x1024  tris      52  prims 1  img -1  textures/m4a4_sherman_turret_c_m4a4_sherman_skin_turret_c_us_ca
+[  ok ] model switched to D:\Downloads\␗_M4A4_(暂_编_第_1_大_队)\␗​M4A4_(暂​编​第_1_大​队).obj (paint state and undo history reset)

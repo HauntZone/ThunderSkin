@@ -1,0 +1,26 @@
+name:t="user"
+set_tex {
+  from:t="selftest_skin_tex0_c*"
+  to:t="selftest_skin_tex0.dds"
+  param:t="camo_skin_tex"
+}
+set_tex {
+  from:t="selftest_skin_tex1_c*"
+  to:t="selftest_skin_tex1.dds"
+  param:t="camo_skin_tex"
+}
+set_tex {
+  from:t="selftest_skin_tex2_c*"
+  to:t="selftest_skin_tex2.dds"
+  param:t="camo_skin_tex"
+}
+set_tex {
+  from:t="selftest_skin_tex3_c*"
+  to:t="selftest_skin_tex3.dds"
+  param:t="camo_skin_tex"
+}
+set_tex {
+  from:t="selftest_skin_tex4_c*"
+  to:t="selftest_skin_tex4.dds"
+  param:t="camo_skin_tex"
+}

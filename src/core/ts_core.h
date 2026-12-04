@@ -1,0 +1,236 @@
+// ThunderSkin core primitives.
+//
+// Style constraint for this project (see plan): no exceptions, no RTTI, no STL
+// containers. Everything here must stay valid C++ that a C caller could mimic,
+// so the paint/encode kernels can later be lifted into WASM or a separate tool
+// without a rewrite.
+#ifndef TS_CORE_H
+#define TS_CORE_H
+
+#include <windows.h>
+#include <stdint.h>
+#include <string.h>
+#include <stdio.h>
+#include <stdarg.h>
+#include <math.h>
+
+// ---------------------------------------------------------------- basic types
+
+typedef uint8_t  u8;
+typedef uint16_t u16;
+typedef uint32_t u32;
+typedef uint64_t u64;
+typedef int32_t  i32;
+typedef int64_t  i64;
+typedef float    f32;
+typedef double   f64;
+
+// Linear "arena" allocator: bump pointer over one block, free only all at once.
+// Used for import-time scratch (vertex staging, BVH build, atlas analysis) where
+// lifetimes are obvious and per-object free would just fragment the heap.
+struct Arena {
+    u8*  base;
+    size_t cap;
+    size_t used;
+};
+
+static inline void arena_init(Arena* a, size_t cap) {
+    a->base = (u8*)VirtualAlloc(0, cap, MEM_COMMIT | MEM_RESERVE, PAGE_READWRITE);
+    a->cap = a->base ? cap : 0;
+    a->used = 0;
+}
+
+static inline void arena_free(Arena* a) {
+    if (a->base) { VirtualFree(a->base, 0, MEM_RELEASE); a->base = 0; a->cap = a->used = 0; }
+}
+
+static inline size_t arena_align(size_t n, size_t al) { return (n + al - 1) & ~(al - 1); }
+
+static inline void* arena_push(Arena* a, size_t n, size_t align = 16) {
+    size_t off = arena_align(a->used, align);
+    if (off + n > a->cap) { fprintf(stderr, "[arena] out of memory: need %zu have %zu\n", off + n, a->cap); return 0; }
+    a->used = off + n;
+    return a->base + off;
+}
+
+// Releases the last `bytes` pushed. Only correct for the most recent allocation,
+// which is exactly the pattern the per-spike scratch blocks use.
+static inline void arena_pop(Arena* a, size_t bytes) {
+    if (bytes > a->used) { a->used = 0; return; }
+    a->used -= bytes;
+}
+
+// Reallocate within an arena only when it is still the top allocation (the common
+// "grow a list while scanning" case); otherwise copies.
+static inline void* arena_grow(Arena* a, void* p, size_t oldBytes, size_t newBytes, size_t align = 16) {
+    if (!newBytes) return 0;
+    if (p && (u8*)p + oldBytes > a->base + a->used - 1) {
+        a->used = (size_t)((u8*)p - a->base);
+        return arena_push(a, newBytes, align);
+    }
+    void* n = arena_push(a, newBytes, align);
+    if (n && p && oldBytes) memcpy(n, p, oldBytes < newBytes ? oldBytes : newBytes);
+    return n;
+}
+
+// ------------------------------------------------------------------- dynamic array
+// Type-safe growable array over an Arena. NOT a std::vector substitute for
+// long-lived data: it never shrinks and shares the arena's lifetime.
+#define TS_ARR(T) struct { T* items; u32 count; u32 cap; }
+
+#define arr_push(A, T, ARENA, VAL)                                            \
+    do {                                                                      \
+        if ((A).count == (A).cap) {                                           \
+            u32 nc = (A).cap ? (A).cap * 2 : 16;                              \
+            T* nb = (T*)arena_push(&(ARENA), sizeof(T) * nc, alignof(T));     \
+            if (!nb) break;                                                   \
+            if ((A).count) memcpy(nb, (A).items, sizeof(T) * (A).count);      \
+            (A).items = nb; (A).cap = nc;                                     \
+        }                                                                     \
+        (A).items[(A).count++] = (VAL);                                       \
+    } while (0)
+
+// ----------------------------------------------------------------------- logging
+
+enum { TS_LOG_INFO = 0, TS_LOG_WARN = 1, TS_LOG_ERROR = 2 };
+
+// Every line also mirrors into ./thunderskin.log: a windowed run started via run.bat has
+// no console, and "the UI did nothing" is undiagnosable without a post-mortem trail.
+// Append mode + fflush per line; concurrent FILE handles from different TUs are fine
+// because each line is one buffered append.
+static inline void ts_log(int level, const char* fmt, ...) {
+    static const char* tag[3] = { "  ok ", " warn", "fail " };
+    static FILE* lf = 0;
+    va_list ap;
+    fprintf(level == TS_LOG_ERROR ? stderr : stdout, "[%s] ", tag[level]);
+    va_start(ap, fmt);
+    vfprintf(level == TS_LOG_ERROR ? stderr : stdout, fmt, ap);
+    va_end(ap);
+    fputc('\n', level == TS_LOG_ERROR ? stderr : stdout);
+    if (!lf) lf = fopen("thunderskin.log", "a");
+    if (lf) {
+        fprintf(lf, "[%s] ", tag[level]);
+        va_start(ap, fmt);
+        vfprintf(lf, fmt, ap);
+        va_end(ap);
+        fputc('\n', lf);
+        fflush(lf);
+    }
+}
+
+#define TS_ASSERT(cond, ...) \
+    do { if (!(cond)) { ts_log(TS_LOG_ERROR, "assert: %s", #cond); __VA_ARGS__ ; } } while (0)
+
+// --------------------------------------------------------------------- file paths
+// Paths inside the app are UTF-8. The A-family Win32 APIs interpret bytes in the
+// system ANSI code page, and the A-version file dialog converts the Unicode shell path
+// through that same code page -- on a machine whose ACP cannot represent the characters
+// they become literal '?' bytes and CreateFileA fails gle=123 (measured with a CJK
+// model path from the UI dialog). So: UTF-16 for all file I/O. A path that is not valid
+// UTF-8 is treated as legacy ACP bytes (argv arrives that way on a GBK system) and
+// converted accordingly; pure ASCII is identical under both.
+static inline HANDLE ts_create_file(const char* path, DWORD access, DWORD share,
+                                    DWORD creation, DWORD flags) {
+    wchar_t wpath[1024];
+    int n = MultiByteToWideChar(CP_UTF8, MB_ERR_INVALID_CHARS, path, -1, wpath, 1024);
+    if (n <= 0) n = MultiByteToWideChar(CP_ACP, 0, path, -1, wpath, 1024);
+    if (n <= 0) { SetLastError(ERROR_INVALID_NAME); return INVALID_HANDLE_VALUE; }
+    return CreateFileW(wpath, access, share, 0, creation, flags, 0);
+}
+
+// --------------------------------------------------------------------- file read
+// Reads a whole file into an arena. Returns 0 and logs on failure.
+static inline void* ts_read_file(Arena* a, const char* path, size_t* outSize) {
+    HANDLE h = ts_create_file(path, GENERIC_READ, FILE_SHARE_READ, OPEN_EXISTING, FILE_ATTRIBUTE_NORMAL);
+    if (h == INVALID_HANDLE_VALUE) { ts_log(TS_LOG_ERROR, "open '%s' (gle=%lu)", path, GetLastError()); return 0; }
+    LARGE_INTEGER li;
+    if (!GetFileSizeEx(h, &li) || li.QuadPart <= 0) { CloseHandle(h); ts_log(TS_LOG_ERROR, "size '%s'", path); return 0; }
+    size_t sz = (size_t)li.QuadPart;
+    void* buf = arena_push(a, sz, 16);
+    if (!buf) { CloseHandle(h); return 0; }
+    size_t done = 0;
+    while (done < sz) {
+        DWORD got = 0;
+        if (!ReadFile(h, (u8*)buf + done, (DWORD)(sz - done > 16u << 20 ? 16u << 20 : sz - done), &got, 0) || !got) {
+            CloseHandle(h); ts_log(TS_LOG_ERROR, "read '%s'", path); return 0;
+        }
+        done += got;
+    }
+    CloseHandle(h);
+    if (outSize) *outSize = sz;
+    return buf;
+}
+
+// fopen() takes ACP bytes; the app's paths are UTF-8. _wfopen + explicit conversion
+// keeps CJK export/sidecar paths working (same reason ts_create_file exists).
+static inline FILE* ts_fopen(const char* path, const char* mode) {
+    wchar_t wp[1024], wm[24];
+    int n = MultiByteToWideChar(CP_UTF8, MB_ERR_INVALID_CHARS, path, -1, wp, 1024);
+    if (n <= 0) n = MultiByteToWideChar(CP_ACP, 0, path, -1, wp, 1024);
+    if (n <= 0) return 0;
+    MultiByteToWideChar(CP_UTF8, 0, mode, -1, wm, 24);
+    return _wfopen(wp, wm);
+}
+
+// Creates the directory AND every missing parent (CreateDirectoryW does neither on
+// its own; _mkdir made only one level, which broke nested export paths -- bug #4).
+// Path is UTF-8 (see ts_create_file).
+static inline void ts_mkdir_p(const char* path) {
+    wchar_t wpath[1024];
+    char tmp[512];
+    snprintf(tmp, sizeof(tmp), "%s", path);
+    for (char* p = tmp + 1; *p; p++) {
+        if (*p == '/' || *p == '\\') {
+            *p = 0;
+            if (MultiByteToWideChar(CP_UTF8, MB_ERR_INVALID_CHARS, tmp, -1, wpath, 1024) > 0)
+                CreateDirectoryW(wpath, 0);
+            *p = '/';
+        }
+    }
+    if (MultiByteToWideChar(CP_UTF8, MB_ERR_INVALID_CHARS, tmp, -1, wpath, 1024) > 0)
+        CreateDirectoryW(wpath, 0);
+}
+
+static inline bool ts_write_file(const char* path, const void* data, size_t size) {
+    HANDLE h = ts_create_file(path, GENERIC_WRITE, 0, CREATE_ALWAYS, FILE_ATTRIBUTE_NORMAL);
+    if (h == INVALID_HANDLE_VALUE) { ts_log(TS_LOG_ERROR, "create '%s' (gle=%lu)", path, GetLastError()); return false; }
+    size_t done = 0;
+    bool ok = true;
+    while (done < size) {
+        DWORD wrote = 0;
+        if (!WriteFile(h, (const u8*)data + done, (DWORD)(size - done), &wrote, 0) || !wrote) { ok = false; break; }
+        done += wrote;
+    }
+    CloseHandle(h);
+    if (!ok) ts_log(TS_LOG_ERROR, "write '%s'", path);
+    return ok;
+}
+
+// ----------------------------------------------------------------------- math
+
+struct Vec2 { f32 x, y; };
+struct Vec3 { f32 x, y, z; };
+struct Vec4 { f32 x, y, z, w; };
+
+static inline Vec3 v3(f32 x, f32 y, f32 z) { Vec3 v; v.x = x; v.y = y; v.z = z; return v; }
+static inline Vec3 v3sub(Vec3 a, Vec3 b) { return v3(a.x - b.x, a.y - b.y, a.z - b.z); }
+static inline Vec3 v3cross(Vec3 a, Vec3 b) { return v3(a.y * b.z - a.z * b.y, a.z * b.x - a.x * b.z, a.x * b.y - a.y * b.x); }
+static inline f32  v3dot(Vec3 a, Vec3 b) { return a.x * b.x + a.y * b.y + a.z * b.z; }
+static inline f32  v3len(Vec3 a) { return sqrtf(v3dot(a, a)); }
+
+// ------------------------------------------------------------------- misc helpers
+
+static inline u32 ts_min(u32 a, u32 b) { return a < b ? a : b; }
+static inline u32 ts_max(u32 a, u32 b) { return a > b ? a : b; }
+static inline f32 ts_clampf(f32 v, f32 lo, f32 hi) { return v < lo ? lo : (v > hi ? hi : v); }
+
+// 64-bit FNV-1a: used for texture-name hashing and for the "did this template
+// change since I last saw it" fingerprints the plan requires in project files.
+static inline u64 ts_hash64(const void* data, size_t n, u64 seed = 1469598103934665603ull) {
+    const u8* p = (const u8*)data;
+    u64 h = seed;
+    for (size_t i = 0; i < n; i++) { h ^= p[i]; h *= 1099511628211ull; }
+    return h;
+}
+
+#endif // TS_CORE_H

@@ -1,0 +1,78 @@
+newmtl 0fde769e-4d31-414d-b3a3-ff86093ab280
+Kd 1.000 1.000 1.000
+Ks 0.502 0.502 0.502
+Ns 30
+Ke 0.000 0.000 0.000
+map_Kd textures/v_12d_c.jpg
+map_Ks textures/v_12d_n_s.jpg
+map_normal textures/v_12d_n_n.jpg
+map_ao textures/v_12d_n_ao.jpg
+
+newmtl 2252d2aa-7256-4512-8260-ec745d211c1b
+Kd 1.000 1.000 1.000
+Ks 0.502 0.502 0.502
+Ns 30
+Ke 0.000 0.000 0.000
+map_Kd textures/v_12d_interior_c.jpg
+map_Ks textures/v_12d_interior_n_s.jpg
+map_normal textures/v_12d_interior_n_n.jpg
+map_ao textures/v_12d_interior_n_ao.jpg
+
+newmtl 19128526-0627-4c0c-86d4-d2f8eb62a467
+Kd 1.000 1.000 1.000
+Ks 0.502 0.502 0.502
+Ns 30
+Ke 0.000 0.000 0.000
+map_Kd textures/browning_m2_3_single_gun_c.jpg
+map_Ks textures/browning_m2_3_single_gun_n_s.jpg
+map_normal textures/browning_m2_3_single_gun_n_n.jpg
+map_ao textures/browning_m2_3_single_gun_n_ao.jpg
+
+newmtl d500156c-cf5c-4691-b551-279053609596
+Kd 0.498 0.498 0.498
+Ks 0.000 0.000 0.000
+Ns 255
+Ke 0.000 0.000 0.000
+d 0.1
+
+newmtl 2e0b96d7-d844-44cd-abdf-58a1a93a73a8
+Kd 1.000 1.000 1.000
+Ks 0.502 0.502 0.502
+Ns 30
+Ke 0.000 0.000 0.000
+map_Kd textures/wright_r_2600_13_c.jpg
+map_Ks textures/wright_r_2600_13_n_s.jpg
+map_normal textures/wright_r_2600_13_n_n.jpg
+map_ao textures/wright_r_2600_13_n_ao.jpg
+
+newmtl 6668e1e2-14d3-4a02-b1e5-08f35b26076e
+Kd 1.000 1.000 1.000
+Ks 0.502 0.502 0.502
+Ns 30
+Ke 0.000 0.000 0.000
+map_Kd textures/v_12d_interior_add_c.jpg
+map_Ks textures/v_12d_interior_add_n_s.jpg
+map_normal textures/v_12d_interior_add_n_n.jpg
+map_ao textures/v_12d_interior_add_n_ao.jpg
+
+newmtl 9c839193-9b36-4397-9729-0f51e8f3c20b
+Kd 0.631 0.000 0.000
+Ks 1.000 1.000 1.000
+Ns 255
+Ke 0.000 0.000 0.000
+d 0.7
+
+newmtl 7ea546f6-8b55-48f7-8a9d-fb40a69d7a03
+Kd 0.000 0.541 0.345
+Ks 1.000 1.000 1.000
+Ns 255
+Ke 0.000 0.000 0.000
+d 0.7
+
+newmtl 2ea4eef7-1675-4e31-8a2e-fd42d7bd6884
+Kd 0.000 0.000 0.000
+Ks 1.000 1.000 1.000
+Ns 255
+Ke 0.000 0.000 0.000
+d 0.5
+
