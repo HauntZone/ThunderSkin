@@ -147,7 +147,9 @@ void painter_set_active_target(Painter* p, u32 target);
 // whichever surface sits farthest aft (bug #17).
 void painter_regen_camo(Painter* p, u32 target, const M4& viewProj);
 // Loads png/jpg/tga/bmp from disk into a decal-brush tip slot; returns the slot or -1.
-i32  painter_import_decal_tex(Painter* p, const char* pathUtf8);
+// `resampleEdge` = 0 keeps the file's native size; otherwise the longer edge is
+// bilinearly resampled to it before the mip chain is built.
+i32  painter_import_decal_tex(Painter* p, const char* pathUtf8, u32 resampleEdge);
 void painter_composite(Painter* p, u32 target);
 void painter_composite_all(Painter* p);
 

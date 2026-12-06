@@ -239,7 +239,7 @@ bool painter_init(Painter* p, Gfx* g, MeshDB* m) {
     for (int s = 0; s < 8; s++) {
         u8* px = (u8*)malloc(256 * 256 * 4);
         make_shape_tex(s, px, 256);
-        if (tex_create_rgba8(g, &p->shapeTex[s], 256, 256, false, false, false, px, 256 * 4)) p->shapeCount = s + 1;
+        if (tex_create_rgba8_mipped(g, &p->shapeTex[s], 256, 256, px, 256 * 4)) p->shapeCount = s + 1;
         free(px);
     }
 
@@ -701,7 +701,36 @@ void painter_regen_camo(Painter* p, u32 target, const M4& viewProj) {
 
 // png/jpg/tga/bmp through stb (the same decoder the model textures use). The bytes live
 // in the painter scratch arena only until they are decoded; the GPU texture outlives them.
-i32 painter_import_decal_tex(Painter* p, const char* pathUtf8) {
+// Bilinear resample for the import resolution knob. Upsampling adds no detail -- it
+// only normalises tiny sources; downsampling huge ones keeps VRAM and the mip chain
+// sane. The honest ceiling on stamp sharpness is the source file itself.
+static u8* resample_rgba8(Arena* a, const u8* src, u32 sw, u32 sh, u32 dw, u32 dh) {
+    u8* dst = (u8*)arena_push(a, (size_t)dw * dh * 4, 16);
+    if (!dst) return 0;
+    for (u32 y = 0; y < dh; y++) {
+        f32 sy = ((f32)y + 0.5f) * (f32)sh / (f32)dh - 0.5f;
+        i32 y0 = (i32)ts_clampf(floorf(sy), 0.0f, (f32)(sh - 1));
+        i32 y1 = (i32)ts_clampf(floorf(sy) + 1.0f, 0.0f, (f32)(sh - 1));
+        f32 fy = sy - floorf(sy);
+        for (u32 x = 0; x < dw; x++) {
+            f32 sx = ((f32)x + 0.5f) * (f32)sw / (f32)dw - 0.5f;
+            i32 x0 = (i32)ts_clampf(floorf(sx), 0.0f, (f32)(sw - 1));
+            i32 x1 = (i32)ts_clampf(floorf(sx) + 1.0f, 0.0f, (f32)(sw - 1));
+            f32 fx = sx - floorf(sx);
+            for (int ch = 0; ch < 4; ch++) {
+                f32 v00 = src[((size_t)y0 * sw + x0) * 4 + ch];
+                f32 v10 = src[((size_t)y0 * sw + x1) * 4 + ch];
+                f32 v01 = src[((size_t)y1 * sw + x0) * 4 + ch];
+                f32 v11 = src[((size_t)y1 * sw + x1) * 4 + ch];
+                f32 v = (v00 * (1 - fx) + v10 * fx) * (1 - fy) + (v01 * (1 - fx) + v11 * fx) * fy;
+                dst[((size_t)y * dw + x) * 4 + ch] = (u8)(v + 0.5f);
+            }
+        }
+    }
+    return dst;
+}
+
+i32 painter_import_decal_tex(Painter* p, const char* pathUtf8, u32 resampleEdge) {
     if (p->customCount >= TS_MAX_CUSTOM_DECALS) {
         ts_log(TS_LOG_WARN, "decal image slots full (%u)", p->customCount);
         return -1;
@@ -712,20 +741,31 @@ i32 painter_import_decal_tex(Painter* p, const char* pathUtf8) {
     int w = 0, h = 0, c = 0;
     stbi_uc* px = stbi_load_from_memory((const stbi_uc*)buf, (int)len, &w, &h, &c, 4);
     if (!px) { ts_log(TS_LOG_ERROR, "decal image not decodable: %s", pathUtf8); return -1; }
+    u32 fw = (u32)w, fh = (u32)h;
+    const u8* use = px;
+    if (resampleEdge) {
+        f32 k = (f32)resampleEdge / (f32)(w > h ? w : h);
+        if (k > 0.0f && fabsf(k - 1.0f) > 1e-3f) {
+            u32 nw = ts_max(1u, (u32)((f32)w * k + 0.5f));
+            u32 nh = ts_max(1u, (u32)((f32)h * k + 0.5f));
+            u8* rs = resample_rgba8(&p->scratch, px, (u32)w, (u32)h, nw, nh);
+            if (rs) { use = rs; fw = nw; fh = nh; }
+        }
+    }
     Texture t;
-    bool ok = tex_create_rgba8(p->gfx, &t, (u32)w, (u32)h, false, false, false, px, (u32)w * 4);
+    bool ok = tex_create_rgba8_mipped(p->gfx, &t, fw, fh, use, fw * 4);
     stbi_image_free(px);
     if (!ok) { ts_log(TS_LOG_ERROR, "decal texture create failed: %s", pathUtf8); return -1; }
     u32 slot = p->customCount++;
     p->customTex[slot] = t;
-    p->customW[slot] = (u32)w;
-    p->customH[slot] = (u32)h;
+    p->customW[slot] = fw;
+    p->customH[slot] = fh;
     const char* base = strrchr(pathUtf8, '/');
     const char* b2 = strrchr(pathUtf8, '\\');
     if (b2 && (!base || b2 > base)) base = b2;
     snprintf(p->customName[slot], sizeof(p->customName[slot]), "%s", base ? base + 1 : pathUtf8);
-    ts_log(TS_LOG_INFO, "decal image imported: %s (%dx%d) -> slot %u",
-           p->customName[slot], w, h, slot);
+    ts_log(TS_LOG_INFO, "decal image imported: %s native %dx%d -> stored %ux%u (mipped) slot %u",
+           p->customName[slot], w, h, fw, fh, slot);
     return (i32)slot;
 }
 

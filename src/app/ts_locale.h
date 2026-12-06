@@ -43,9 +43,10 @@ enum { TS_LANG_EN = 0, TS_LANG_ZH = 1, TS_LANG_COUNT };
     X(CAMO_FEATHER,     "feather",                              "羽化")                                \
     X(CAMO_SEED,        "seed",                                 "随机种子")                            \
     X(CAMO_COLOUR,      "camo colour %d",                       "迷彩颜色 %d")                         \
-    X(SEC_DECAL,        "DECAL BRUSH (drag on the model)",      "贴花笔刷（在模型上拖动）")            \
     X(DECAL_SHAPE,      "tip: %s",                              "笔尖：%s")                            \
     X(DECAL_IMPORT,     "import decal image...",                "导入贴花图片…")                       \
+    X(DECAL_RES,        "import resample edge",                 "导入重采样边长")                      \
+    X(DECAL_RES_NATIVE, "native",                               "原图")                                \
     X(DLG_DECAL_TITLE,  "Open decal image",                     "打开贴花图片")                        \
     X(DLG_DECAL_FILTER, "Images (*.png;*.jpg;*.jpeg;*.tga;*.bmp)",                                   \
                         "图片 (*.png;*.jpg;*.jpeg;*.tga;*.bmp)")                                      \

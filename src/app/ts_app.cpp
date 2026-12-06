@@ -54,6 +54,8 @@ static void usage() {
         "  --width <px> --height <px>\n"
         "  --adapter <n>           DXGI adapter index (default: most VRAM)\n"
         "  --ui-scroll <px>        force the sidebar scroll offset (screenshot aid)\n"
+        "  --brush-mode <0|1|2>    initial brush mode: colour / mask / decal stamp; the\n"
+        "                          decal tip UI only shows in mode 2 (screenshot aid)\n"
         "  --dist <u> --yaw <r> --pitch <r> --no-vsync --no-ui\n"
         "\n"
         "in window: LEFT drag paints, RIGHT drag orbits, wheel zooms, Ctrl+Z undo, ESC quit\n"
@@ -82,6 +84,7 @@ struct Args {
     bool vsync = true;
     i32 adapter = -1;
     i32 uiScroll = -1;         // >=0: force the panel scroll offset (screenshot aid)
+    int brushMode = 0;         // initial brush mode (screenshot aid: tip UI is mode 2)
     f32 dist = 0;
     f32 projScale = 1.0f;
     f32 yaw = 0, pitch = 0;
@@ -135,6 +138,7 @@ static bool parse_args(int argc, char** argv, Args* a) {    for (int i = 1; i < 
         else if (!strcmp(s, "--frames")) { a->frames = (u32)atoi(need(s)); }
         else if (!strcmp(s, "--adapter")) { a->adapter = atoi(need(s)); }
         else if (!strcmp(s, "--ui-scroll")) { a->uiScroll = atoi(need(s)); }
+        else if (!strcmp(s, "--brush-mode")) { a->brushMode = atoi(need(s)); }
         else if (!strcmp(s, "--dist")) { a->dist = (f32)atof(need(s)); }
         else if (!strcmp(s, "--proj-scale")) { a->projScale = (f32)atof(need(s)); }
         else if (!strcmp(s, "--yaw")) { a->yaw = (f32)atof(need(s)); a->haveYaw = true; }
@@ -198,6 +202,14 @@ static void ensure_dir(const char* path) { ts_mkdir_p(path); }
 
 // ---------------------------------------------------------------------------
 
+// Import resample knob for the decal brush tip: 0 = keep the file's native size.
+// Downsampling huge sources keeps VRAM and the mip chain sane; upsampling a tiny
+// source adds no detail (the honest sharpness ceiling is the file itself) but lets
+// the user normalise everything to one working resolution. The knob is the user's,
+// not a hidden constant -- "why is my stamp soft" must have a visible answer.
+static const u32 TS_DECAL_RES_EDGE[6] = { 0, 256, 512, 1024, 2048, 4096 };
+#define TS_DECAL_RES_COUNT 6
+
 struct AppState {
     f32 brushRadius = 0.25f;
     f32 brushHardness = 0.6f;
@@ -207,6 +219,7 @@ struct AppState {
     int activeTarget = 0;
     int decalShape = 0;
     int decalCustom = -1;      // >=0: place from painter customTex slot instead of decalShape
+    int decalRes = 0;          // index into TS_DECAL_RES_EDGE: import resample edge (0 = native)
     int showTargets = 1;
     int showReport = 1;
     char exportDir[256] = "out/skin";
@@ -484,6 +497,44 @@ static void build_ui(NkD3D11* n, Painter* pn, TsTemplate* tmpl, AppState* st,
     nk_layout_row_dynamic(c, (f32)22 * scale, 1);
     if (nk_option_label(c, TS(MODE_DECAL), st->brushMode == TS_BRUSH_DECAL)) st->brushMode = TS_BRUSH_DECAL;
 
+    // Decal-brush tip selection lives directly under the mode option that enables it:
+    // picking a tip is part of choosing the brush, not a separate panel chapter.
+    if (st->brushMode == TS_BRUSH_DECAL) {
+        nk_layout_row_dynamic(c, (f32)20 * scale, 1);
+        // A model swap destroys the painter (and with it the imported textures), so a
+        // stale slot must not survive into stamping: it would silently select no texture.
+        if (st->decalCustom >= (i32)pn->customCount) st->decalCustom = -1;
+        snprintf(line, sizeof(line), TS(DECAL_SHAPE),
+                 st->decalCustom >= 0 ? pn->customName[st->decalCustom] : ts_shape_name(st->decalShape));
+        if (nk_combo_begin_label(c, line, nk_vec2(320 * scale, 220 * scale))) {
+            nk_layout_row_dynamic(c, (f32)20 * scale, 1);
+            for (int s = 0; s < TS_SHAPE_COUNT; s++) {
+                char nm[48]; snprintf(nm, sizeof(nm), "%s", ts_shape_name(s));
+                if (nk_button_label(c, nm)) { st->decalShape = s; st->decalCustom = -1; }
+            }
+            for (u32 s = 0; s < pn->customCount; s++) {
+                char nm[72]; snprintf(nm, sizeof(nm), "* %s", pn->customName[s]);
+                if (nk_button_label(c, nm)) { st->decalCustom = (i32)s; st->decalShape = -1; }
+            }
+            nk_combo_end(c);
+        }
+        nk_layout_row_dynamic(c, (f32)20 * scale, 2);
+        nk_label(c, TS(DECAL_RES), NK_TEXT_LEFT);
+        snprintf(line, sizeof(line), st->decalRes ? "%u" : TS(DECAL_RES_NATIVE),
+                 TS_DECAL_RES_EDGE[st->decalRes]);
+        if (nk_button_label(c, line)) st->decalRes = (st->decalRes + 1) % TS_DECAL_RES_COUNT;
+        nk_layout_row_dynamic(c, (f32)20 * scale, 1);
+        if (nk_button_label(c, TS(DECAL_IMPORT))) {
+            char path[512];
+            if (win_pick_file(st->hwnd, path, sizeof(path), TS(DLG_DECAL_TITLE), TS(DLG_DECAL_FILTER),
+                              "*.png;*.jpg;*.jpeg;*.tga;*.bmp", TS(DLG_ALL_FILTER))) {
+                i32 slot = painter_import_decal_tex(pn, path, TS_DECAL_RES_EDGE[st->decalRes]);
+                if (slot >= 0) { st->decalCustom = slot; st->decalShape = -1; }
+                else snprintf(st->note, sizeof(st->note), "%s", path);   // panel must say why nothing happened
+            }
+        }
+    }
+
     // ---- targets
     nk_layout_row_dynamic(c, (f32)6 * scale, 1); nk_spacing(c, 1);
     // The checkbox had no row of its own and inherited the 6px spacing row above it, so
@@ -549,40 +600,6 @@ static void build_ui(NkD3D11* n, Painter* pn, TsTemplate* tmpl, AppState* st,
         }
     }
     if (camoDirty) painter_regen_camo(pn, (u32)at, viewProj);
-
-    // ---- decals
-    nk_layout_row_dynamic(c, (f32)6 * scale, 1); nk_spacing(c, 1);
-    nk_layout_row_dynamic(c, (f32)22 * scale, 1);
-    nk_label(c, TS(SEC_DECAL), NK_TEXT_LEFT);
-    nk_layout_row_dynamic(c, (f32)20 * scale, 1);
-    // A model swap destroys the painter (and with it the imported textures), so a stale
-    // slot must not survive into placement: it would silently select no texture at all.
-    if (st->decalCustom >= (i32)pn->customCount) st->decalCustom = -1;
-    snprintf(line, sizeof(line), TS(DECAL_SHAPE),
-             st->decalCustom >= 0 ? pn->customName[st->decalCustom] : ts_shape_name(st->decalShape));
-    if (nk_combo_begin_label(c, line, nk_vec2(320 * scale, 220 * scale))) {
-        nk_layout_row_dynamic(c, (f32)20 * scale, 1);
-        for (int s = 0; s < TS_SHAPE_COUNT; s++) {
-            char nm[48]; snprintf(nm, sizeof(nm), "%s", ts_shape_name(s));
-            if (nk_button_label(c, nm)) { st->decalShape = s; st->decalCustom = -1; }
-        }
-        for (u32 s = 0; s < pn->customCount; s++) {
-            char nm[72]; snprintf(nm, sizeof(nm), "* %s", pn->customName[s]);
-            if (nk_button_label(c, nm)) { st->decalCustom = (i32)s; st->decalShape = -1; }
-        }
-        nk_combo_end(c);
-    }
-    nk_layout_row_dynamic(c, (f32)20 * scale, 1);
-    if (nk_button_label(c, TS(DECAL_IMPORT))) {
-        char path[512];
-        if (win_pick_file(st->hwnd, path, sizeof(path), TS(DLG_DECAL_TITLE), TS(DLG_DECAL_FILTER),
-                          "*.png;*.jpg;*.jpeg;*.tga;*.bmp", TS(DLG_ALL_FILTER))) {
-            i32 slot = painter_import_decal_tex(pn, path);
-            if (slot >= 0) { st->decalCustom = slot; st->decalShape = -1; }
-            else snprintf(st->note, sizeof(st->note), "%s", path);   // panel must say why nothing happened
-        }
-    }
-    nk_layout_row_dynamic(c, (f32)18 * scale, 1);
 
     // ---- export
     nk_layout_row_dynamic(c, (f32)6 * scale, 1); nk_spacing(c, 1);
@@ -698,6 +715,7 @@ int main(int argc, char** argv) {
 
     AppState st;
     st.uiScroll = a.uiScroll;
+    st.brushMode = (a.brushMode >= 0 && a.brushMode <= 2) ? a.brushMode : 0;
     snprintf(st.modelPath, sizeof(st.modelPath), "%s", a.load);
     snprintf(st.exportDir, sizeof(st.exportDir), "%s", a.exportDir ? a.exportDir : "out/skin");
     snprintf(st.fmt, sizeof(st.fmt), "%s", a.fmt);
@@ -885,7 +903,7 @@ int main(int argc, char** argv) {
                 }
                 bool wrote = write_png("out/selftest_decal.png", mg, 64, 64);
                 free(mg);
-                i32 slot = wrote ? painter_import_decal_tex(&pn, "out/selftest_decal.png") : -1;
+                i32 slot = wrote ? painter_import_decal_tex(&pn, "out/selftest_decal.png", 0) : -1;
                 ts_log(slot >= 0 ? TS_LOG_INFO : TS_LOG_ERROR, "custom decal tip import: slot %d", slot);
                 if (slot < 0) fails++;
                 else {

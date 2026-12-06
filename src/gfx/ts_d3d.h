@@ -124,6 +124,11 @@ bool tex_create_rgba8(Gfx* g, Texture* t, u32 w, u32 h, bool asSRGB, bool asRTV,
 // 1024x8192, which is 8.4 MB as R8 instead of 33.5 MB as RGBA8. The UI shader samples
 // .r as coverage for this texture only (see ts_nk_d3d11.cpp).
 bool tex_create_r8(Gfx* g, Texture* t, u32 w, u32 h, const u8* src, u32 srcRowPitch);
+// RGBA8 with a FULL mip chain (GENERATE_MIPS + GenerateMips). Decal tips get sampled at
+// footprints far smaller than their native size; a single-level texture minifies with
+// bare bilinear and aliases into mush -- the "image decals look blurry" report.
+// samplerLinear is already MIN_MAG_MIP_LINEAR, so it picks the right level for free.
+bool tex_create_rgba8_mipped(Gfx* g, Texture* t, u32 w, u32 h, const u8* src, u32 srcRowPitch);
 // Explicit-format variant: needed for the offscreen capture target and for any
 // non-UNORM paint target we add later. `fmt` must not be a _SRGB variant for paint
 // targets (spike2 measured a 73-level colour shift from the implicit conversion).

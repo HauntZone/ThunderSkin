@@ -249,6 +249,47 @@ bool tex_create_rgba8(Gfx* g, Texture* t, u32 w, u32 h, bool asSRGB, bool asRTV,
     return true;
 }
 
+bool tex_create_rgba8_mipped(Gfx* g, Texture* t, u32 w, u32 h, const u8* src, u32 srcRowPitch) {
+    ZeroMemory(t, sizeof(*t));
+    D3D11_TEXTURE2D_DESC d;
+    ZeroMemory(&d, sizeof(d));
+    d.Width = w; d.Height = h;
+    d.MipLevels = 0;                 // 0 = full chain down to 1x1
+    d.ArraySize = 1;
+    d.Format = DXGI_FORMAT_R8G8B8A8_UNORM;
+    d.SampleDesc.Count = 1;
+    d.Usage = D3D11_USAGE_DEFAULT;
+    // GenerateMips requires the render-target bind flag even though we never render
+    // to the tip: it is the documented precondition for the mip generator.
+    d.BindFlags = D3D11_BIND_SHADER_RESOURCE | D3D11_BIND_RENDER_TARGET;
+    d.MiscFlags = D3D11_RESOURCE_MISC_GENERATE_MIPS;
+
+    D3D11_SUBRESOURCE_DATA init;
+    ZeroMemory(&init, sizeof(init));
+    if (src) { init.pSysMem = src; init.SysMemPitch = srcRowPitch ? srcRowPitch : w * 4; }
+
+    // MipLevels=0 means "full chain", and CreateTexture2D then demands initial data for
+    // EVERY mip -- a single subresource returns E_INVALIDARG (measured). Create empty,
+    // upload mip 0, let the generator build the rest.
+    HRESULT hr = g->dev->CreateTexture2D(&d, 0, &t->tex);
+    if (FAILED(hr)) { ts_log(TS_LOG_ERROR, "CreateTexture2D mipped %ux%u hr=0x%08lx", w, h, (unsigned long)hr); return false; }
+    if (src) g->ctx->UpdateSubresource(t->tex, 0, 0, init.pSysMem, init.SysMemPitch, 0);
+
+    D3D11_SHADER_RESOURCE_VIEW_DESC sv;
+    ZeroMemory(&sv, sizeof(sv));
+    sv.Format = d.Format;
+    sv.ViewDimension = D3D11_SRV_DIMENSION_TEXTURE2D;
+    sv.Texture2D.MostDetailedMip = 0;
+    sv.Texture2D.MipLevels = -1;     // whole chain visible to the sampler
+    if (FAILED(g->dev->CreateShaderResourceView(t->tex, &sv, &t->srv))) {
+        ts_log(TS_LOG_ERROR, "mipped SRV %ux%u failed", w, h);
+        return false;
+    }
+    g->ctx->GenerateMips(t->srv);
+    t->w = w; t->h = h; t->srgb = false;
+    return true;
+}
+
 bool tex_create_fmt(Gfx* g, Texture* t, u32 w, u32 h, DXGI_FORMAT fmt, bool asRTV, bool asUAV) {
     ZeroMemory(t, sizeof(*t));
     D3D11_TEXTURE2D_DESC d;

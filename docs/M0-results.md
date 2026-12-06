@@ -455,3 +455,30 @@ target 顶替……每修一层都还在猜用户意图）。笔刷范式下位�
 selftest：贴花笔刷笔画 32,399 decal texel、笔刷像素 rgb(127,127,127)、undo 0 差异、
 自定义品红笔尖 24,007 texel；`--selftest --screenshot` 取证图可见机身盖章轨迹；
 中文面板三模式行与贴花笔刷区不截断。
+
+---
+
+# M6 增补四：贴花笔刷清晰度 + 笔尖 UI 归位（用户："图片贴花模糊；UI 提到盖贴花下面"）
+
+## 模糊的来源与对策
+
+- **缩小盖章无 mip（主因）**：笔尖纹理曾是单级（MipLevels=1）。`samplerLinear` 虽是
+  MIN_MAG_MIP_LINEAR，但只有一级时"缩到比源小"就是裸双线性欠采样——1024² 的图盖到
+  ~68 texel 的脚印糊成摩尔纹，观感即"图片贴花很模糊"。改：笔尖纹理（内置形状与导入图）
+  一律走 `tex_create_rgba8_mipped`（全 mip 链 + `GenerateMips`），采样器按脚印自动选级。
+  实测坑：`MipLevels=0` 的 `CreateTexture2D` 若传单个 `D3D11_SUBRESOURCE_DATA` 直接
+  E_INVALIDARG（全链创建要求每级都有初始数据）→ 空建 + `UpdateSubresource`(mip0) +
+  `GenerateMips`，selftest 曾以 "painter ready (0 decal shapes)" 报出此错。
+- **放大盖章受源分辨率上限**：这是物理天花板，不造假希望；但把分辨率变成面板上**可见的
+  数字**：导入重采样边长旋钮（原图/256/512/1024/2048/4096，双线性重采样），巨大源可
+  归一化省显存，"为什么糊"也有了能读的答案。导入日志同时打 native 与 stored 分辨率。
+
+## UI 归位
+
+笔尖下拉 + 重采样旋钮 + 导入按钮移到笔刷区"盖贴花"单选项**正下方**（仅该模式显示），
+原独立贴花章节删除。新增 `--brush-mode <0|1|2>` 诊断参数，无头截图才能验到这块 UI。
+
+## 判据
+
+selftest 全绿（导入日志 `native 64x64 -> stored 64x64 (mipped) slot 0`）；spike1–4 exit 0；
+`out/panel_tip_zh.png` 三行笔尖 UI 在中文面板不截断。
