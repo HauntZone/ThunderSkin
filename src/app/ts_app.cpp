@@ -85,6 +85,7 @@ struct Args {
     i32 adapter = -1;
     i32 uiScroll = -1;         // >=0: force the panel scroll offset (screenshot aid)
     int brushMode = 0;         // initial brush mode (screenshot aid: tip UI is mode 2)
+    int decalRes = 1;          // decal-layer supersample factor 1/2/4
     f32 dist = 0;
     f32 projScale = 1.0f;
     f32 yaw = 0, pitch = 0;
@@ -139,6 +140,7 @@ static bool parse_args(int argc, char** argv, Args* a) {    for (int i = 1; i < 
         else if (!strcmp(s, "--adapter")) { a->adapter = atoi(need(s)); }
         else if (!strcmp(s, "--ui-scroll")) { a->uiScroll = atoi(need(s)); }
         else if (!strcmp(s, "--brush-mode")) { a->brushMode = atoi(need(s)); }
+        else if (!strcmp(s, "--decal-res")) { a->decalRes = atoi(need(s)); }
         else if (!strcmp(s, "--dist")) { a->dist = (f32)atof(need(s)); }
         else if (!strcmp(s, "--proj-scale")) { a->projScale = (f32)atof(need(s)); }
         else if (!strcmp(s, "--yaw")) { a->yaw = (f32)atof(need(s)); a->haveYaw = true; }
@@ -523,6 +525,16 @@ static void build_ui(NkD3D11* n, Painter* pn, TsTemplate* tmpl, AppState* st,
         snprintf(line, sizeof(line), st->decalRes ? "%u" : TS(DECAL_RES_NATIVE),
                  TS_DECAL_RES_EDGE[st->decalRes]);
         if (nk_button_label(c, line)) st->decalRes = (st->decalRes + 1) % TS_DECAL_RES_COUNT;
+        nk_layout_row_dynamic(c, (f32)20 * scale, 2);
+        nk_label(c, TS(DECAL_LAYER_RES), NK_TEXT_LEFT);
+        snprintf(line, sizeof(line), "%ux", pn->decalResK);
+        if (nk_button_label(c, line)) {
+            // Supersampling the decal/composite layers gives stamps K times more texels
+            // to land on: the fix for pixel-starved upscaled stamps. Rebuilding the
+            // layers drops existing decal stamps and the undo history; paint survives.
+            painter_set_decal_res(pn, pn->decalResK == 1 ? 2 : (pn->decalResK == 2 ? 4 : 1));
+            snprintf(st->note, sizeof(st->note), "%s", TS(DECAL_RES_NOTE));
+        }
         nk_layout_row_dynamic(c, (f32)20 * scale, 1);
         if (nk_button_label(c, TS(DECAL_IMPORT))) {
             char path[512];
@@ -698,7 +710,9 @@ int main(int argc, char** argv) {
     if (!view_create(&view, &gfx, &mesh)) { mesh_free(&mesh); gfx_destroy(&gfx); return 2; }
 
     Painter pn;
-    if (!painter_init(&pn, &gfx, &mesh) || !painter_build_picking(&pn)) {
+    bool pnOk = painter_init(&pn, &gfx, &mesh);
+    if (pnOk) painter_set_decal_res(&pn, (u32)(a.decalRes > 0 ? a.decalRes : 1));
+    if (!pnOk || !painter_build_picking(&pn)) {
         ts_log(TS_LOG_ERROR, "painter failed to initialise");
         view_destroy(&view); mesh_free(&mesh); gfx_destroy(&gfx); return 2;
     }
@@ -925,6 +939,42 @@ int main(int argc, char** argv) {
                     painter_undo(&pn);
                 }
             }
+            // Supersampled decal layer (K=2): stamps rasterise at 2x atlas density, and
+            // the export-sized readback must box-downsample back to atlas resolution.
+            // Compared as a readback diff: the airframe's own grey parts would contaminate
+            // any absolute "white pixel" count.
+            painter_set_decal_res(&pn, 2);
+            pn.brush.decalShape = 0; pn.brush.decalSlot = -1;
+            u8* rb = (u8*)malloc(bytes);
+            u64 wht = 0;
+            if (rb && painter_readback(&pn, tp.target, rb)) {
+                if (painter_stroke_begin(&pn, h)) {
+                    painter_stroke_move(&pn, cam.viewProj, h);
+                    painter_stroke_end(&pn);
+                }
+                if (painter_readback(&pn, tp.target, da)) {
+                    for (size_t i = 0; i < (size_t)res * res; i++)
+                        if (memcmp(rb + i * 4, da + i * 4, 4)) wht++;
+                    ts_log(wht > 50 ? TS_LOG_INFO : TS_LOG_ERROR,
+                           "K=2 decal readback (downsampled to atlas) changed %llu texel(s)",
+                           (unsigned long long)wht);
+                    if (wht <= 50) fails++;
+                }
+                if (a.shot) {
+                    Texture off3;
+                    if (tex_create_fmt(&gfx, &off3, a.width, a.height, DXGI_FORMAT_R8G8B8A8_UNORM, true, false)) {
+                        view_render(&view, &cam, off3.rtv, off3.w, off3.h);
+                        gfx_end(&gfx);
+                        u8* sh3 = (u8*)malloc((size_t)off3.w * off3.h * 4);
+                        if (sh3 && tex_readback_rgba8(&gfx, &off3, sh3))
+                            write_png("out/selftest_decal_k2.png", sh3, off3.w, off3.h);
+                        free(sh3);
+                        tex_destroy(&gfx, &off3);
+                    }
+                }
+            }
+            free(rb);
+            painter_set_decal_res(&pn, 1);
             pn.brush.mode = TS_BRUSH_COLOUR;
             pn.brush.decalShape = 0; pn.brush.decalSlot = -1;
             free(db); free(da);
@@ -1350,6 +1400,13 @@ int main(int argc, char** argv) {
             painter_stroke_end(&pn);
             painting = false;
         }
+
+        // The composite texture is recreated whenever the decal-layer resolution
+        // changes; re-hooking every frame keeps the viewport sampling the live one
+        // instead of a destroyed SRV.
+        for (u32 i = 0; i < view.tvCount; i++)
+            for (u32 k = 0; k < pn.tpCount; k++)
+                if (pn.tp[k].target == view.tv[i].target) { view.tv[i].paintSrv = pn.tp[k].composite.srv; break; }
 
         view_render(&view, &cam, sc.rtv, sc.w, sc.h);
         if (haveUI) {

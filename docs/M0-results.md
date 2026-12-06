@@ -482,3 +482,34 @@ selftest：贴花笔刷笔画 32,399 decal texel、笔刷像素 rgb(127,127,127)
 
 selftest 全绿（导入日志 `native 64x64 -> stored 64x64 (mipped) slot 0`）；spike1–4 exit 0；
 `out/panel_tip_zh.png` 三行笔尖 UI 在中文面板不截断。
+
+---
+
+# M6 增补五：贴花层超采样（用户："还是糊，是像素不足的那种糊"）
+
+## 像素不足的算术
+
+盖章脚印的像素数 = 笔刷直径(世界) × **目标图集密度**(texel/世界单位)。V-12D 机身顶面
+实测密度仅 ~45 texel/unit：半径 0.6 的章在 K=1 只有 ~54 texel 宽——源图再大也只有
+54 个落点，放大查看必然糊。mip 只救"图比章大"的欠采样，救不了"章比图需要的像素多"。
+
+## 对策：decal 层 + 合成层超采样 K 倍
+
+- `TargetPaint::dw/dh = min(w,h × K, 4096)`；decal 层、composite、归属权深度缓冲都建在
+  K× 网格上：印章 raster 化时拿到 K 倍落点像素（K=4 时上例 = 216 texel 宽）。
+- 笔刷/迷彩/base 层保持图集分辨率不变（它们是游戏贴图本身的分辨率）。
+- composite 在 K>1 时用 linear 采样把图集层升采样到 K× 网格（decal 层 1:1）；K=1 时
+  仍用 point，保持字节精确。
+- **导出**：`painter_readback` 把 K× composite 箱式下采样回图集尺寸（白赚超采样边缘）；
+  未触碰过的 target 直接回读 base 原字节（`tp.dirty` 标志）——**字节保真承诺与 K 无关**，
+  spike2 在默认 K=1 下继续锁死。
+- 切换 K（面板"贴花层分辨率"1×/2×/4× 循环按钮，或 `--decal-res`）会重建三层、清空贴花
+  笔迹与撤销历史（颜色/遮罩/迷彩笔迹存活），面板 note 明说代价；视口 paintSrv 每帧重挂，
+  不会采样到已销毁的 SRV。
+- VRAM 上限：边长 cap 4096（2048 图集 K=2 = 4096²；K=4 对 2048 图集自动降为 2×）。
+
+## 判据
+
+selftest：K=2 盖章前后 readback 差 2,387 texel（与 K=1 单章面积自洽），下采样路径走通；
+K 切回 1 后导出链路不变；spike1–4 exit 0；`--selftest --screenshot` 附 K=2 取证帧
+`out/selftest_decal_k2.png`。

@@ -54,20 +54,26 @@ struct CamoParams {
 
 struct TargetPaint {
     u32      target;
-    u32      w, h;
+    u32      w, h;              // atlas resolution: base/paint/paintMask/camo live here
+    u32      dw, dh;            // decal-layer resolution = w,h * painter supersample K.
+                                // Stamps rasterise here, so a source image gets K times
+                                // more texels to land on -- the fix for "the stamp is
+                                // pixel-starved" when the footprint exceeds the source.
     Texture  base;        // imported diffuse, never modified
     Texture  paint;       // colour strokes accumulate here
     Texture  paintMask;   // mask strokes: in War Thunder the albedo alpha IS the
                           // camouflage mask, so it needs its own layer rather than
                           // sharing one with colour
     Texture  camo;        // generated camouflage mask+colour
-    Texture  decal;       // generated from the decal list
-    Texture  composite;   // what the viewport samples and what export reads
-    DepthTarget depth;
+    Texture  decal;       // decal-brush stamps, at dw x dh
+    Texture  composite;   // what the viewport samples; dw x dh; export downsamples to w x h
+    DepthTarget depth;    // ownership depth for the decal/stamp passes, dw x dh
     Buffer   vb;          // (pos, uv, primId) corners of this target
     Buffer   ib;          // sequential indices, so strokes can be submitted in any order
     u32      nCorners;
     bool     ready;
+    bool     dirty;       // any stroke/camo/decal wrote here; an untouched target keeps
+                          // the byte-identical export promise even at supersample K>1
 };
 
 struct UndoEntry {
@@ -103,6 +109,7 @@ struct Painter {
     CamoParams  camo[TS_MAX_TARGETS];
 
     i32         activeTarget;
+    u32         decalResK;      // decal/composite supersample factor (1, 2 or 4)
     bool        strokeOpen;
     Vec3        lastWorld;
     f32         lastU, lastV;
@@ -121,6 +128,11 @@ struct Painter {
 
 bool painter_init(Painter* p, Gfx* g, MeshDB* m);
 void painter_destroy(Painter* p);
+// Decal-layer supersample factor (1/2/4; each target caps so the layer edge stays
+// <= 4096). Switching mid-session rebuilds decal/composite/depth, drops decal stamps
+// and clears undo (paint/camo/base survive). Must be called before
+// painter_build_picking to take effect without a rebuild.
+u32 painter_set_decal_res(Painter* p, u32 k);
 
 // Builds the triangle array + BVH from the mesh. Separate from init so the cost is
 // visible and can be repeated if we ever import a second model.

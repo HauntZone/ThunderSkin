@@ -225,6 +225,7 @@ bool painter_init(Painter* p, Gfx* g, MeshDB* m) {
     p->brush.mode = TS_BRUSH_COLOUR;
     p->brush.decalShape = 0;
     p->brush.decalSlot = -1;
+    p->decalResK = 1;
 
     p->shOwnership = shader_compile(g, SH_OWNERSHIP, "VSMain", "PSMain", PVL, 3);
     p->shPaint     = shader_compile(g, SH_PAINT,     "VSMain", "PSMain", PVL, 3);
@@ -309,13 +310,16 @@ bool painter_build_picking(Painter* p) {
         stbi_image_free(px);
         if (!ok) continue;
 
+        tp.dw = ts_min(tp.w * p->decalResK, 4096u);
+        tp.dh = ts_min(tp.h * p->decalResK, 4096u);
         ok = ok && tex_create_rgba8(p->gfx, &tp.paint,     tp.w, tp.h, false, true, false, 0, 0);
         ok = ok && tex_create_rgba8(p->gfx, &tp.paintMask, tp.w, tp.h, false, true, false, 0, 0);
         ok = ok && tex_create_rgba8(p->gfx, &tp.camo,      tp.w, tp.h, false, true, false, 0, 0);
-        ok = ok && tex_create_rgba8(p->gfx, &tp.decal,     tp.w, tp.h, false, true, false, 0, 0);
-        ok = ok && tex_create_rgba8(p->gfx, &tp.composite, tp.w, tp.h, false, true, true, 0, 0);
-        ok = ok && depth_create(p->gfx, &tp.depth, tp.w, tp.h);
+        ok = ok && tex_create_rgba8(p->gfx, &tp.decal,     tp.dw, tp.dh, false, true, false, 0, 0);
+        ok = ok && tex_create_rgba8(p->gfx, &tp.composite, tp.dw, tp.dh, false, true, true, 0, 0);
+        ok = ok && depth_create(p->gfx, &tp.depth, tp.dw, tp.dh);
         if (!ok) { ts_log(TS_LOG_ERROR, "target %u: texture set failed", t); continue; }
+        tp.dirty = false;
 
         u32 nC = ti->triCount * 3;
         PV* verts = (PV*)arena_push(&p->scratch, sizeof(PV) * nC);
@@ -334,8 +338,11 @@ bool painter_build_picking(Painter* p) {
         tp.ready = tp.vb.buf && tp.ib.buf && tp.composite.rtv && tp.composite.srv;
         if (!tp.ready) { ts_log(TS_LOG_ERROR, "target %u: GPU resources incomplete", t); continue; }
 
-        // Untouched skin must export byte-identical, so composite starts as a copy of base.
-        p->gfx->ctx->CopyResource(tp.composite.tex, tp.base.tex);
+        // Untouched skin must export byte-identical. At K=1 the composite is an exact
+        // copy of base; at K>1 an untouched target's readback goes straight to base
+        // (see painter_readback), so no upscale ever reaches the exported bytes.
+        if (tp.dw == tp.w) p->gfx->ctx->CopyResource(tp.composite.tex, tp.base.tex);
+        else painter_composite(p, t);
 
         if (p->activeTarget < 0) p->activeTarget = (i32)p->tpCount;
         CamoParams& cp = p->camo[t];
@@ -472,14 +479,14 @@ static f32 texels_per_world_unit(const Tri& t, u32 w, u32 h) {
     return sqrtf(texelArea / worldArea);
 }
 
-static void uv_rect_of(const TargetPaint& tp, const Tri& hitTri, Vec2 c, f32 radius,
+static void uv_rect_of(const Tri& hitTri, Vec2 c, f32 radius, u32 lw, u32 lh,
                        i32* x0, i32* y0, i32* x1, i32* y1) {
-    f32 density = texels_per_world_unit(hitTri, tp.w, tp.h);
+    f32 density = texels_per_world_unit(hitTri, lw, lh);
     f32 rTexels = radius * density * 1.6f + 4.0f;      // 1.6 safety: stretched triangles
-    *x0 = (i32)floorf(c.x * (f32)tp.w - rTexels);
-    *y0 = (i32)floorf(c.y * (f32)tp.h - rTexels);
-    *x1 = (i32)ceilf(c.x * (f32)tp.w + rTexels);
-    *y1 = (i32)ceilf(c.y * (f32)tp.h + rTexels);
+    *x0 = (i32)floorf(c.x * (f32)lw - rTexels);
+    *y0 = (i32)floorf(c.y * (f32)lh - rTexels);
+    *x1 = (i32)ceilf(c.x * (f32)lw + rTexels);
+    *y1 = (i32)ceilf(c.y * (f32)lh + rTexels);
 }
 
 // Undo depth. Each entry is a full snapshot of the layer a stroke touches: at 2048^2
@@ -493,9 +500,12 @@ bool painter_stroke_begin(Painter* p, const Hit& h) {
     if (!tp) return false;
     p->activeTarget = (i32)(tp - p->tp);
 
+    bool decalLayer = (p->brush.mode == TS_BRUSH_DECAL);
     Texture& layer = (p->brush.mode == TS_BRUSH_MASK) ? tp->paintMask
-                   : (p->brush.mode == TS_BRUSH_DECAL) ? tp->decal : tp->paint;
-    size_t bytes = (size_t)tp->w * tp->h * 4;
+                   : decalLayer ? tp->decal : tp->paint;
+    u32 lw = decalLayer ? tp->dw : tp->w;
+    u32 lh = decalLayer ? tp->dh : tp->h;
+    size_t bytes = (size_t)lw * lh * 4;
     u8* prev = (u8*)malloc(bytes);
     if (!prev) return false;
     if (!tex_readback_rgba8(p->gfx, &layer, prev)) { free(prev); return false; }
@@ -509,7 +519,7 @@ bool painter_stroke_begin(Painter* p, const Hit& h) {
     UndoEntry& e = p->undo[p->undoCount++];
     ZeroMemory(&e, sizeof(e));
     e.target = tp->target;
-    e.x = 0; e.y = 0; e.w = tp->w; e.h = tp->h;
+    e.x = 0; e.y = 0; e.w = lw; e.h = lh;
     e.prev = prev;
     e.kind = (u32)p->brush.mode;   // 0 colour, 1 mask, 2 decal: undo restores that layer
 
@@ -537,10 +547,11 @@ static void stamp(Painter* p, TargetPaint& tp, const M4& viewProj, Vec3 world, V
     cbuf_update(p->gfx, &p->cbBrush, &b, sizeof(b));
 
     i32 x0, y0, x1, y1;
-    uv_rect_of(tp, p->tris[triIdx], uv, p->brush.radius, &x0, &y0, &x1, &y1);
+    uv_rect_of(p->tris[triIdx], uv, p->brush.radius, tp.w, tp.h, &x0, &y0, &x1, &y1);
 
     Texture* dst = maskLayer ? &tp.paintMask : &tp.paint;
     draw_to(p, tp, dst, &p->shPaint, &s, 0, true, false, true, x0, y0, x1, y1);
+    tp.dirty = true;
     p->texelsPainted += (u64)ts_max(0, x1 - x0) * ts_max(0, y1 - y0);
     p->strokesApplied++;
 }
@@ -599,13 +610,13 @@ static void stamp_decal(Painter* p, TargetPaint& tp, const M4& viewProj, const H
     cbuf_update(g, &p->cbScene, &s, sizeof(s));
 
     i32 x0, y0, x1, y1;
-    uv_rect_of(tp, t, h.uv, p->brush.radius, &x0, &y0, &x1, &y1);
+    uv_rect_of(t, h.uv, p->brush.radius, tp.dw, tp.dh, &x0, &y0, &x1, &y1);
 
     // Accumulate onto the existing decal layer: do NOT clear (a stroke is many stamps).
     g->ctx->OMSetRenderTargets(1, &tp.decal.rtv, tp.depth.dsv);
     g->ctx->ClearDepthStencilView(tp.depth.dsv, D3D11_CLEAR_DEPTH | D3D11_CLEAR_STENCIL, 1.0f, 0);
     D3D11_VIEWPORT vp2; ZeroMemory(&vp2, sizeof(vp2));
-    vp2.Width = (f32)tp.w; vp2.Height = (f32)tp.h; vp2.MaxDepth = 1.0f;
+    vp2.Width = (f32)tp.dw; vp2.Height = (f32)tp.dh; vp2.MaxDepth = 1.0f;
     g->ctx->RSSetViewports(1, &vp2);
     PassState ps; ZeroMemory(&ps, sizeof(ps));
     ps.rs = g->rsNoCullScissor;
@@ -617,12 +628,13 @@ static void stamp_decal(Painter* p, TargetPaint& tp, const M4& viewProj, const H
     ps.samp = g->samplerLinear;
     D3D11_RECT r;
     r.left = ts_max(x0, 0); r.top = ts_max(y0, 0);
-    r.right = ts_min(x1, (i32)tp.w); r.bottom = ts_min(y1, (i32)tp.h);
+    r.right = ts_min(x1, (i32)tp.dw); r.bottom = ts_min(y1, (i32)tp.dh);
     g->ctx->RSSetScissorRects(1, &r);
     PassState po = ps; po.bs = g->blendNoWrite; po.ds = g->dsTestLess;
     gfx_draw(g, &p->shOwnership, &tp.vb, &tp.ib, &po);
     gfx_draw(g, &p->shDecal, &tp.vb, &tp.ib, &ps);
     gfx_end(g);
+    tp.dirty = true;
     p->texelsPainted += (u64)ts_max(0, x1 - x0) * ts_max(0, y1 - y0);
     p->strokesApplied++;
 }
@@ -689,6 +701,7 @@ void painter_regen_camo(Painter* p, u32 target, const M4& viewProj) {
     if (!cp.visible) {
         // Clear to transparent so the composite leaves the base untouched.
         p->gfx->ctx->ClearRenderTargetView(tp->camo.rtv, (float[4]){ 0, 0, 0, 0 });
+        tp->dirty = true;
         painter_composite(p, target);
         return;
     }
@@ -696,6 +709,7 @@ void painter_regen_camo(Painter* p, u32 target, const M4& viewProj) {
     // so shared texels are coloured by the surface the user is looking at, not by
     // whichever owner an identity projection's world-Z ordering happens to pick.
     draw_to(p, *tp, &tp->camo, &p->shCamo, &s, 0, true, true, true, 0, 0, 0, 0);
+    tp->dirty = true;
     painter_composite(p, target);
 }
 
@@ -788,9 +802,9 @@ void painter_composite(Painter* p, u32 target) {
     ID3D11ShaderResourceView* srvs[5] = { tp->base.srv, tp->camo.srv, tp->decal.srv, tp->paint.srv, tp->paintMask.srv };
     g->ctx->OMSetRenderTargets(1, &tp->composite.rtv, 0);
     D3D11_VIEWPORT vp; ZeroMemory(&vp, sizeof(vp));
-    vp.Width = (f32)tp->w; vp.Height = (f32)tp->h; vp.MaxDepth = 1.0f;
+    vp.Width = (f32)tp->dw; vp.Height = (f32)tp->dh; vp.MaxDepth = 1.0f;
     g->ctx->RSSetViewports(1, &vp);
-    D3D11_RECT full = { 0, 0, (LONG)tp->w, (LONG)tp->h };
+    D3D11_RECT full = { 0, 0, (LONG)tp->dw, (LONG)tp->dh };
     g->ctx->RSSetScissorRects(1, &full);
     g->ctx->RSSetState(g->rsNoCullScissor);
     g->ctx->IASetInputLayout(0);
@@ -804,7 +818,11 @@ void painter_composite(Painter* p, u32 target) {
     g->ctx->PSSetConstantBuffers(0, 1, &cbc.buf);
     g->ctx->VSSetConstantBuffers(0, 1, &cbc.buf);
     g->ctx->PSSetShaderResources(0, 5, srvs);
-    g->ctx->PSSetSamplers(0, 1, &g->samplerPoint);
+    // K=1: every layer is sampled 1:1 and point keeps the bytes exact (export promise).
+    // K>1: the atlas-res layers are upscaled onto the composite grid, where linear
+    // avoids blocky edges; the decal layer is sampled 1:1 there, where linear == point.
+    ID3D11SamplerState* csamp = (tp->dw == tp->w) ? g->samplerPoint : g->samplerLinear;
+    g->ctx->PSSetSamplers(0, 1, &csamp);
     g->ctx->OMSetBlendState(g->blendNormal, 0, 0xffffffff);
     g->ctx->OMSetDepthStencilState(g->dsNone, 0);
     g->ctx->Draw(3, 0);
@@ -846,7 +864,65 @@ bool painter_redo(Painter* p) {
 bool painter_readback(Painter* p, u32 target, u8* out) {
     TargetPaint* tp = target_of(p, target);
     if (!tp) return false;
-    return tex_readback_rgba8(p->gfx, &tp->composite, out);
+    // Untouched supersampled target: hand back the base bytes verbatim. The
+    // byte-identical export promise must not depend on the supersample knob.
+    if (!tp->dirty && tp->dw != tp->w) return tex_readback_rgba8(p->gfx, &tp->base, out);
+    if (tp->dw == tp->w) return tex_readback_rgba8(p->gfx, &tp->composite, out);
+    // Box-downsample the Kx composite into the atlas-sized export buffer.
+    u8* hi = (u8*)malloc((size_t)tp->dw * tp->dh * 4);
+    if (!hi) return false;
+    bool ok = tex_readback_rgba8(p->gfx, &tp->composite, hi);
+    if (ok) {
+        for (u32 y = 0; y < tp->h; y++) {
+            for (u32 x = 0; x < tp->w; x++) {
+                u32 x0 = x * tp->dw / tp->w, x1 = (x + 1) * tp->dw / tp->w;
+                u32 y0 = y * tp->dh / tp->h, y1 = (y + 1) * tp->dh / tp->h;
+                if (x1 <= x0) x1 = x0 + 1;
+                if (y1 <= y0) y1 = y0 + 1;
+                u32 acc[4] = { 0, 0, 0, 0 }, n = 0;
+                for (u32 yy = y0; yy < y1 && yy < tp->dh; yy++)
+                    for (u32 xx = x0; xx < x1 && xx < tp->dw; xx++) {
+                        const u8* s = hi + ((size_t)yy * tp->dw + xx) * 4;
+                        acc[0] += s[0]; acc[1] += s[1]; acc[2] += s[2]; acc[3] += s[3]; n++;
+                    }
+                u8* d = out + ((size_t)y * tp->w + x) * 4;
+                for (int ch = 0; ch < 4; ch++) d[ch] = n ? (u8)(acc[ch] / n) : 0;
+            }
+        }
+    }
+    free(hi);
+    return ok;
+}
+
+u32 painter_set_decal_res(Painter* p, u32 k) {
+    if (k < 1) k = 1;
+    if (k > 4) k = 4;
+    if (p->tpCount && k == p->decalResK) return k;
+    p->decalResK = k;
+    if (!p->tpCount) return k;          // pre-build: remembered and applied at build
+    // Undo snapshots hold decal-layer bytes at the OLD resolution; restoring them into
+    // a resized layer would write garbage, so the history goes with the old layers.
+    for (u32 i = 0; i < p->undoCount; i++) free(p->undo[i].prev);
+    for (u32 i = 0; i < p->redoCount; i++) free(p->redo[i].prev);
+    p->undoCount = p->redoCount = 0;
+    p->strokeOpen = false;
+    Gfx* g = p->gfx;
+    for (u32 i = 0; i < p->tpCount; i++) {
+        TargetPaint& tp = p->tp[i];
+        tex_destroy(g, &tp.decal);
+        tex_destroy(g, &tp.composite);
+        depth_destroy(g, &tp.depth);
+        tp.dw = ts_min(tp.w * k, 4096u);
+        tp.dh = ts_min(tp.h * k, 4096u);
+        bool ok = tex_create_rgba8(g, &tp.decal, tp.dw, tp.dh, false, true, false, 0, 0)
+               && tex_create_rgba8(g, &tp.composite, tp.dw, tp.dh, false, true, true, 0, 0)
+               && depth_create(g, &tp.depth, tp.dw, tp.dh);
+        if (!ok) { ts_log(TS_LOG_ERROR, "target %u: decal-layer resize failed", tp.target); continue; }
+        tp.ready = tp.vb.buf && tp.ib.buf && tp.composite.rtv && tp.composite.srv;
+        painter_composite(p, tp.target);
+    }
+    ts_log(TS_LOG_INFO, "decal layer resolution: %ux atlas (edge capped at 4096)", k);
+    return k;
 }
 
 u32 painter_target_res(Painter* p, u32 target) {
