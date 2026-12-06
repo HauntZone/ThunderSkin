@@ -77,6 +77,12 @@ int win_take_text_utf8(WinState* w, char* out, int capBytes);
 bool win_pick_file_model(HWND owner, char* outPath, size_t cap,
                          const char* titleUtf8, const char* filterDescUtf8, const char* allDescUtf8);
 
+// Generic form of the same dialog for arbitrary ASCII extension patterns
+// ("*.png;*.jpg;..."). Descriptions and title are UTF-8 like above.
+bool win_pick_file(HWND owner, char* outPath, size_t cap,
+                   const char* titleUtf8, const char* filterDescUtf8,
+                   const char* filterExtUtf8, const char* allDescUtf8);
+
 // Title bar. Must be the W API: the A version renders a UTF-8 model path through the
 // system ANSI code page, so a Chinese model file shows as '?' in the title.
 void win_set_title(HWND hwnd, const char* utf8);

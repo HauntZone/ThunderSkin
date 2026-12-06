@@ -1,4 +1,4 @@
-// The paint core: strokes, camouflage, decals, compositing and undo.
+// The paint core: strokes, camouflage, the decal brush, compositing and undo.
 //
 // Everything here follows what M0 measured, not what a generic texture painter does:
 //   - paint rasterizes in UV space with CULLING OFF (culling would drop 87.5% of the
@@ -20,16 +20,25 @@
 #include "../model/ts_mesh.h"
 #include "ts_bvh.h"
 
-#define TS_MAX_DECALS 128
+#define TS_MAX_CUSTOM_DECALS 8
 
 enum TsBlend { TS_BLEND_NORMAL = 0, TS_BLEND_MULTIPLY, TS_BLEND_ADD, TS_BLEND_SCREEN, TS_BLEND_COUNT };
+
+// Brush modes. MASK writes only alpha (in War Thunder the albedo alpha IS the camo
+// mask); DECAL turns the brush into a stamp: the tip image (built-in shape or imported
+// texture) is projected onto the surface under the cursor at every stamp interval,
+// which is what replaced the old "place decal object" paradigm -- a brush follows the
+// cursor, so placement can never be ambiguous again.
+enum { TS_BRUSH_COLOUR = 0, TS_BRUSH_MASK = 1, TS_BRUSH_DECAL = 2 };
 
 struct Brush {
     f32 radius;         // world units
     f32 hardness;       // 0 soft .. 1 hard edge
     f32 opacity;        // per-stamp alpha
     f32 color[4];       // RGBA as authored (alpha here is the mask value in mask mode)
-    bool maskMode;      // write only the alpha channel (WT camouflage mask semantics)
+    int mode;           // TS_BRUSH_*
+    int decalShape;     // tip in DECAL mode: built-in shape index, or -1 = custom image
+    int decalSlot;      // customTex slot when decalShape == -1
 };
 
 struct CamoParams {
@@ -41,20 +50,6 @@ struct CamoParams {
     f32  feather;                 // 0 hard .. 1 very soft
     f32  seed;
     f32  coverage[3];             // thresholds between colours
-};
-
-struct Decal {
-    bool  used;
-    i32   target;                 // which paint target it writes into
-    int   shape;                  // index into the built-in shape set, or -1 = imported
-    int   texSlot;                // imported texture slot when shape == -1
-    M4    xform;                  // decal-local -> world
-    f32   sizeW, sizeH;           // world extents
-    f32   depth;                  // slab half-thickness along the projection axis
-    f32   opacity;
-    f32   rotation;               // roll about the projection axis
-    TsBlend blend;
-    char  name[64];
 };
 
 struct TargetPaint {
@@ -79,7 +74,7 @@ struct UndoEntry {
     u32  target;
     u32  x, y, w, h;      // dirty rect in texels
     u8*  prev;            // paint texture contents before the operation
-    u32  kind;            // 0 = stroke, 1 = camo regen, 2 = decal op
+    u32  kind;            // TS_BRUSH_* mode whose layer this snapshot restores
 };
 
 struct Painter {
@@ -97,11 +92,15 @@ struct Painter {
     CBuf        cbBrush;      // brush parameters, PS b1, read only by the paint shader
     Texture     shapeTex[8];  // built-in decal shapes (alpha in A)
     u32         shapeCount;
+    // User-imported decal images (png/jpg/tga/bmp via stb). A decal with shape == -1
+    // samples customTex[texSlot] instead of a built-in shape.
+    Texture     customTex[TS_MAX_CUSTOM_DECALS];
+    char        customName[TS_MAX_CUSTOM_DECALS][64];
+    u32         customW[TS_MAX_CUSTOM_DECALS], customH[TS_MAX_CUSTOM_DECALS];
+    u32         customCount;
 
     Brush       brush;
     CamoParams  camo[TS_MAX_TARGETS];
-    Decal       decals[TS_MAX_DECALS];
-    u32         decalCount;
 
     i32         activeTarget;
     bool        strokeOpen;
@@ -142,11 +141,13 @@ bool painter_redo(Painter* p);
 
 // --- layers ----------------------------------------------------------------
 void painter_set_active_target(Painter* p, u32 target);
-void painter_regen_camo(Painter* p, u32 target);
-void painter_regen_decals(Painter* p, u32 target);
-i32  painter_add_decal(Painter* p, u32 target, int shape, const Hit& placeAt);
-bool painter_update_decal(Painter* p, i32 id, const Hit& placeAt);
-bool painter_delete_decal(Painter* p, i32 id);
+// `viewProj` is the CURRENT camera: the ownership pass that makes overlapping UVs
+// deterministic must measure depth from the side the user is looking at. An identity
+// matrix degenerates "nearest" into "smallest world Z", which handed shared texels to
+// whichever surface sits farthest aft (bug #17).
+void painter_regen_camo(Painter* p, u32 target, const M4& viewProj);
+// Loads png/jpg/tga/bmp from disk into a decal-brush tip slot; returns the slot or -1.
+i32  painter_import_decal_tex(Painter* p, const char* pathUtf8);
 void painter_composite(Painter* p, u32 target);
 void painter_composite_all(Painter* p);
 

@@ -381,3 +381,77 @@ bash build.sh                                   # thunderskin.exe + 4 个 spike
 Sherman OBJ 同一张贴图被拆成多个 target：tracks → target 4+12、turret → 5+13、
 headlights → 1+3。原因是 OBJ 的 target 分组按 **material** 而不是按解析后的贴图文件。
 后果：画一侧履带，另一侧（同图不同 material）不更新。与 #15 独立，另案处理。
+
+---
+
+# M6 增补二：贴花层恒空 + 迷彩一启用就全黑（bug #17；用户报告"贴花功能也不正常"）
+
+## 三个叠加的静默根因
+
+1. **SceneCB 只绑了 VS b0**。`SH_DECAL` / `SH_CAMO` 在 **PS** 里读 Scene 字段
+   （decalInv、slabDepth、camoScale、迷彩颜色…），而 regen / draw_to 只把 cbScene 绑到
+   VS b0 → PS b0 未绑定读零 → `slabDepth=0` 让贴花每个片元 discard（**层恒空**，
+   放置却返回成功 id）；迷彩颜色/缩放读零 → 启用迷彩把整个 target 涂黑
+   （selftest 的迷彩断言只数"变化 texel 数"，全黑也算变化，于是漏过）。
+   与 M2–M4 #1（合成 cbuffer 绑错 stage）同一病根。
+2. **`gfx_begin` 在逐贴花循环内清 decal RT** → 多贴花时只有最后一个存活。改为循环前
+   清一次，循环内手动绑 RTV 不清除。
+3. **归属权 pass 用 identity viewProj** → "最近者胜"退化成"世界 Z 最小者胜"，与视角
+   无关。改为当前相机（与 stroke 同一纪律）：共享 texel 归用户正看着的那个面。
+
+## 判据与回归锁
+
+- 修复前：selftest `decal LAYER has 0 texel(s)`、拾取像素 rgb(45,42,24)（纯底色）；
+  修复后：2019 texel、rgb(127,127,127)（白圆 × 光照）。
+- `probe_decal` 曾跑 5 种归属/深度组合定位本 bug；regen 路径随范式变更（见下）删除后，
+  该探针一并删除，回归职责由 selftest 的贴花笔刷断言接管（层 texel 数、笔刷像素、
+  undo 逐字节）。
+- `--selftest --screenshot x.png` 现在会写出带贴花的那帧作为人眼取证图。
+
+## 功能：自定义贴花图片
+
+- `painter_import_decal_tex`（stb 解 png/jpg/jpeg/tga/bmp）→ `Painter::customTex[8]`；
+  `shape == -1` + `texSlot` 采样导入纹理，贴花盒按图片宽高比保持形状。
+- 面板：形状下拉列出导入图（`* ` 前缀）+ "导入贴花图片…" 按钮（`win_pick_file` 泛化，
+  W 系对话框 + UTF-8 路径，中文图片路径不会截断）。
+- 换模型会重建 painter，导入纹理随之释放：`AppState::decalCustom` 在 `swap_model` 里
+  重置为 -1，UI 每帧钳制，避免悬空 slot 静默选不到纹理。
+- selftest：写 64² 品红 PNG → 导入 → 放置 → 断言贴花层品红 texel（实测 2259）→ 删除。
+
+## 放置位置确定性（用户反馈"放在命中处的位置无法确定"）
+
+- 旧实现读的是**上一次笔画的终点**（`lastTri/lastWorld` 只在左键绘制时更新），target 还拿
+  activeTarget 顶替命中自己的 target——落点与光标当前位置无关，观感就是"随机"。
+- 改为：光标在视口内时**每帧 hover 拾取**一次，`Painter::lastHit` = 光标当前在模型上的点；
+  按钮直接用它（target 取自命中本身）；绘制分支复用同一次拾取，每帧仍只花一次 raycast。
+- 面板新增"落点"行，实时显示待放置的 target 与世界坐标；无命中时显示"光标不在模型上"，
+  按钮同文案进 `note`——位置在点下去之前就是**可读的**，不再靠猜。
+
+---
+
+# M6 增补三：贴花范式变更——对象列表 → 贴花笔刷（用户："思路错了"）
+
+## 为什么换范式
+
+"放置贴花对象"范式下，位置永远是个需要额外机制去"确定"的东西（命中缓存、落点显示、
+target 顶替……每修一层都还在猜用户意图）。笔刷范式下位置由光标直接回答：左键拖到哪，
+图章盖到哪——与颜色/遮罩笔刷同一套 stroke 管线，同一套拾取、归属权、undo 语义。
+
+## 实现
+
+- `Brush::mode` 三态：`TS_BRUSH_COLOUR / TS_BRUSH_MASK / TS_BRUSH_DECAL`（面板单选三行）。
+- `stamp_decal`：笔尖图（内置形状或导入图）经命中点法线定向的 slab 投影到表面，
+  alpha-over 累积进 decal 层；scissor 限 footprint；归属权 pass 与笔画同纪律
+  （相机近者胜，共享 UV 不渗到背面）；尺寸/不透明度跟笔刷半径/不透明度滑条。
+- 步进：颜色/遮罩 `radius*0.33`（连续笔迹），贴花 `radius*0.9`（可读的盖章轨迹）。
+- undo：kind = 笔刷模式，整层快照 decal 层，逐字节还原（selftest 断言）。
+- **删除**：`Decal` 结构、`decals[]/decalCount`、`painter_add_decal/update_decal/
+  delete_decal/regen_decals`、面板"放在命中处/删除最后一个/已放置/落点"行、
+  `probe_decal`。保留：形状集、自定义贴图槽（现在是**笔尖**选择）、导入对话框。
+- 窗口循环的每帧 hover 拾取保留——它现在是绘制分支的输入（每帧一次 raycast）。
+
+## 判据
+
+selftest：贴花笔刷笔画 32,399 decal texel、笔刷像素 rgb(127,127,127)、undo 0 差异、
+自定义品红笔尖 24,007 texel；`--selftest --screenshot` 取证图可见机身盖章轨迹；
+中文面板三模式行与贴花笔刷区不截断。

@@ -263,8 +263,9 @@ void win_set_title(HWND hwnd, const char* utf8) {
     SetWindowTextW(hwnd, wt);
 }
 
-bool win_pick_file_model(HWND owner, char* outPath, size_t cap,
-                         const char* titleUtf8, const char* filterDescUtf8, const char* allDescUtf8) {
+bool win_pick_file(HWND owner, char* outPath, size_t cap,
+                   const char* titleUtf8, const char* filterDescUtf8,
+                   const char* filterExtUtf8, const char* allDescUtf8) {
     // W-version dialog on purpose: the A-version converts the Unicode shell path through
     // the system ANSI code page, and characters the ACP cannot represent arrive as '?'
     // (measured: a CJK model folder produced 'D:\Downloads\?_M4A4_...' + CreateFileA
@@ -274,14 +275,15 @@ bool win_pick_file_model(HWND owner, char* outPath, size_t cap,
 
     // OPENFILENAME wants "description\0pattern\0description\0pattern\0\0". The patterns
     // are ASCII extensions; only the descriptions are localised.
-    wchar_t wtitle[256], wdesc[256], wall[256];
-    ts_to_wide(titleUtf8 ? titleUtf8 : "Open model", wtitle, 256);
-    ts_to_wide(filterDescUtf8 ? filterDescUtf8 : "Paintable models", wdesc, 256);
+    wchar_t wtitle[256], wdesc[256], wall[256], wext[256];
+    ts_to_wide(titleUtf8 ? titleUtf8 : "Open", wtitle, 256);
+    ts_to_wide(filterDescUtf8 ? filterDescUtf8 : "Files", wdesc, 256);
     ts_to_wide(allDescUtf8 ? allDescUtf8 : "All files", wall, 256);
+    ts_to_wide(filterExtUtf8 ? filterExtUtf8 : "*.*", wext, 256);
     wchar_t wfilter[640];
     wchar_t* f = wfilter;
     auto put = [&](const wchar_t* s) { while (*s) *f++ = *s++; *f++ = 0; };
-    put(wdesc);  put(L"*.glb;*.gltf;*.obj");
+    put(wdesc);  put(wext);
     put(wall);   put(L"*.*");
     *f = 0;      // the double NUL that ends the filter block
 
@@ -317,6 +319,12 @@ bool win_pick_file_model(HWND owner, char* outPath, size_t cap,
         return false;
     }
     return true;
+}
+
+bool win_pick_file_model(HWND owner, char* outPath, size_t cap,
+                         const char* titleUtf8, const char* filterDescUtf8, const char* allDescUtf8) {
+    return win_pick_file(owner, outPath, cap, titleUtf8, filterDescUtf8,
+                         "*.glb;*.gltf;*.obj", allDescUtf8);
 }
 
 // --------------------------------------------------------------------------- clipboard

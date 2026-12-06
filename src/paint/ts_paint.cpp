@@ -222,6 +222,9 @@ bool painter_init(Painter* p, Gfx* g, MeshDB* m) {
     p->brush.hardness = 0.6f;
     p->brush.opacity = 0.85f;
     p->brush.color[0] = 0.75f; p->brush.color[1] = 0.12f; p->brush.color[2] = 0.10f; p->brush.color[3] = 1.0f;
+    p->brush.mode = TS_BRUSH_COLOUR;
+    p->brush.decalShape = 0;
+    p->brush.decalSlot = -1;
 
     p->shOwnership = shader_compile(g, SH_OWNERSHIP, "VSMain", "PSMain", PVL, 3);
     p->shPaint     = shader_compile(g, SH_PAINT,     "VSMain", "PSMain", PVL, 3);
@@ -259,6 +262,7 @@ void painter_destroy(Painter* p) {
         buf_destroy(g, &t.vb); buf_destroy(g, &t.ib);
     }
     for (u32 i = 0; i < p->shapeCount; i++) tex_destroy(g, &p->shapeTex[i]);
+    for (u32 i = 0; i < p->customCount; i++) tex_destroy(g, &p->customTex[i]);
     for (u32 i = 0; i < p->undoCount; i++) free(p->undo[i].prev);
     for (u32 i = 0; i < p->redoCount; i++) free(p->redo[i].prev);
     shader_destroy(g, &p->shOwnership); shader_destroy(g, &p->shPaint);
@@ -416,6 +420,11 @@ static void draw_to(Painter* p, TargetPaint& tp, Texture* rt, const Shader* sh, 
     ps.rs = g->rsNoCullScissor;
     ps.bs = g->blendNormal;
     ps.vsConst = &p->cbScene;
+    // The camo and decal pixel shaders READ Scene fields (camoScale, decalInv,
+    // slabDepth...) at PS b0. Binding cbScene at VS b0 only left the PS reading an
+    // unbound slot = zeros: decals discarded every fragment (slabDepth 0) and camo
+    // flattened to black (bug #17). Same disease as the composite cbuffer, new pass.
+    ps.psConst = &p->cbScene;
     ps.psConst1 = &p->cbBrush;    // only the paint shader declares b1; others ignore it
     ps.srv = srv;
     ps.samp = g->samplerPoint;
@@ -484,7 +493,8 @@ bool painter_stroke_begin(Painter* p, const Hit& h) {
     if (!tp) return false;
     p->activeTarget = (i32)(tp - p->tp);
 
-    Texture& layer = p->brush.maskMode ? tp->paintMask : tp->paint;
+    Texture& layer = (p->brush.mode == TS_BRUSH_MASK) ? tp->paintMask
+                   : (p->brush.mode == TS_BRUSH_DECAL) ? tp->decal : tp->paint;
     size_t bytes = (size_t)tp->w * tp->h * 4;
     u8* prev = (u8*)malloc(bytes);
     if (!prev) return false;
@@ -501,7 +511,7 @@ bool painter_stroke_begin(Painter* p, const Hit& h) {
     e.target = tp->target;
     e.x = 0; e.y = 0; e.w = tp->w; e.h = tp->h;
     e.prev = prev;
-    e.kind = p->brush.maskMode ? 1 : 0;
+    e.kind = (u32)p->brush.mode;   // 0 colour, 1 mask, 2 decal: undo restores that layer
 
     p->strokeOpen = true;
     p->lastWorld = h.world;
@@ -535,6 +545,88 @@ static void stamp(Painter* p, TargetPaint& tp, const M4& viewProj, Vec3 world, V
     p->strokesApplied++;
 }
 
+// One decal-brush stamp: the tip image (built-in shape or imported texture) is projected
+// onto the surface through a slab centred at the hit, oriented by the hit triangle's own
+// normal, and alpha-overed onto the decal layer. Same ownership discipline as the paint
+// stamp (camera-nearest wins each shared texel) so a drag never bleeds onto the far side
+// of an overlapping UV island. This replaced the old decal-object list: a brush follows
+// the cursor, so "where will it land" is answered by the cursor itself.
+static void stamp_decal(Painter* p, TargetPaint& tp, const M4& viewProj, const Hit& h) {
+    Gfx* g = p->gfx;
+    const Tri& t = p->tris[h.tri];
+    Vec3 n = v3cross(v3sub(t.b, t.a), v3sub(t.c, t.a));
+    f32 nl = v3len(n);
+    if (nl < 1e-8f) return;
+    n.x /= nl; n.y /= nl; n.z /= nl;
+    Vec3 up = (fabsf(n.y) > 0.9f) ? v3(1, 0, 0) : v3(0, 1, 0);
+    Vec3 xr = v3cross(up, n);
+    f32 xl = v3len(xr);
+    if (xl < 1e-6f) return;
+    xr.x /= xl; xr.y /= xl; xr.z /= xl;
+    Vec3 yr = v3cross(n, xr);
+
+    // decal-local -> world, then invert by transpose (orthonormal basis).
+    M4 d2w; ZeroMemory(&d2w, sizeof(d2w));
+    d2w.m[0] = xr.x; d2w.m[1] = yr.x; d2w.m[2] = n.x;
+    d2w.m[4] = xr.y; d2w.m[5] = yr.y; d2w.m[6] = n.y;
+    d2w.m[8] = xr.z; d2w.m[9] = yr.z; d2w.m[10] = n.z;
+    d2w.m[12] = h.world.x; d2w.m[13] = h.world.y; d2w.m[14] = h.world.z; d2w.m[15] = 1;
+    M4 inv; ZeroMemory(&inv, sizeof(inv));
+    for (int r = 0; r < 3; r++) for (int c = 0; c < 3; c++) inv.m[r * 4 + c] = d2w.m[c * 4 + r];
+    inv.m[12] = -(d2w.m[12] * inv.m[0] + d2w.m[13] * inv.m[4] + d2w.m[14] * inv.m[8]);
+    inv.m[13] = -(d2w.m[12] * inv.m[1] + d2w.m[13] * inv.m[5] + d2w.m[14] * inv.m[9]);
+    inv.m[14] = -(d2w.m[12] * inv.m[2] + d2w.m[13] * inv.m[6] + d2w.m[14] * inv.m[10]);
+    inv.m[15] = 1;
+
+    ID3D11ShaderResourceView* srv =
+        (p->brush.decalShape >= 0 && (u32)p->brush.decalShape < p->shapeCount)
+            ? p->shapeTex[p->brush.decalShape].srv
+        : (p->brush.decalShape == -1 && p->brush.decalSlot >= 0 && (u32)p->brush.decalSlot < p->customCount)
+            ? p->customTex[p->brush.decalSlot].srv
+        : 0;
+    if (!srv) return;
+
+    SceneCB s;
+    fill_scene(p, tp, viewProj, &s);
+    s.decalInv = inv;
+    s.decalW = p->brush.radius * 2.0f;          // stamp diameter follows the brush radius
+    s.decalH = s.decalW;
+    if (p->brush.decalShape == -1 && p->brush.decalSlot >= 0 &&
+        (u32)p->brush.decalSlot < p->customCount && p->customW[p->brush.decalSlot])
+        s.decalH = s.decalW * (f32)p->customH[p->brush.decalSlot] / (f32)p->customW[p->brush.decalSlot];
+    s.slabDepth = p->brush.radius;              // half-thickness scales with the stamp
+    s.decalOpacity = p->brush.opacity;
+    cbuf_update(g, &p->cbScene, &s, sizeof(s));
+
+    i32 x0, y0, x1, y1;
+    uv_rect_of(tp, t, h.uv, p->brush.radius, &x0, &y0, &x1, &y1);
+
+    // Accumulate onto the existing decal layer: do NOT clear (a stroke is many stamps).
+    g->ctx->OMSetRenderTargets(1, &tp.decal.rtv, tp.depth.dsv);
+    g->ctx->ClearDepthStencilView(tp.depth.dsv, D3D11_CLEAR_DEPTH | D3D11_CLEAR_STENCIL, 1.0f, 0);
+    D3D11_VIEWPORT vp2; ZeroMemory(&vp2, sizeof(vp2));
+    vp2.Width = (f32)tp.w; vp2.Height = (f32)tp.h; vp2.MaxDepth = 1.0f;
+    g->ctx->RSSetViewports(1, &vp2);
+    PassState ps; ZeroMemory(&ps, sizeof(ps));
+    ps.rs = g->rsNoCullScissor;
+    ps.bs = g->blendAlpha;
+    ps.ds = g->dsTestLessEq;
+    ps.vsConst = &p->cbScene;
+    ps.psConst = &p->cbScene;   // SH_DECAL reads decalInv/slabDepth in the PIXEL stage (bug #17)
+    ps.srv = srv;
+    ps.samp = g->samplerLinear;
+    D3D11_RECT r;
+    r.left = ts_max(x0, 0); r.top = ts_max(y0, 0);
+    r.right = ts_min(x1, (i32)tp.w); r.bottom = ts_min(y1, (i32)tp.h);
+    g->ctx->RSSetScissorRects(1, &r);
+    PassState po = ps; po.bs = g->blendNoWrite; po.ds = g->dsTestLess;
+    gfx_draw(g, &p->shOwnership, &tp.vb, &tp.ib, &po);
+    gfx_draw(g, &p->shDecal, &tp.vb, &tp.ib, &ps);
+    gfx_end(g);
+    p->texelsPainted += (u64)ts_max(0, x1 - x0) * ts_max(0, y1 - y0);
+    p->strokesApplied++;
+}
+
 bool painter_stroke_move(Painter* p, const M4& viewProj, const Hit& h) {
     TargetPaint* tp = target_of(p, (u32)h.target);
     if (!tp || !p->strokeOpen) return false;
@@ -542,7 +634,9 @@ bool painter_stroke_move(Painter* p, const M4& viewProj, const Hit& h) {
     // Interpolate so a fast pointer move does not leave gaps between samples.
     Vec3 d = v3sub(h.world, p->lastWorld);
     f32 len = v3len(d);
-    f32 step = ts_max(p->brush.radius * 0.33f, 1e-5f);
+    // The decal brush stamps a whole image per step: spacing near the stamp size keeps
+    // a dragged trail readable instead of saturating one spot with overdraw.
+    f32 step = ts_max(p->brush.radius * (p->brush.mode == TS_BRUSH_DECAL ? 0.9f : 0.33f), 1e-5f);
     u32 n = (u32)(len / step) + 1;
     if (n > 512) n = 512;
     for (u32 i = 1; i <= n; i++) {
@@ -551,7 +645,13 @@ bool painter_stroke_move(Painter* p, const M4& viewProj, const Hit& h) {
         Vec2 uv = { p->lastU + (h.uv.x - p->lastU) * k, p->lastV + (h.uv.y - p->lastV) * k };
         // Density comes from the sample's own triangle where possible, else the last hit.
         u32 triIdx = (i == n) ? h.tri : p->lastTri;
-        stamp(p, *tp, viewProj, w, uv, triIdx, p->brush.maskMode);
+        if (p->brush.mode == TS_BRUSH_DECAL) {
+            Hit hs; ZeroMemory(&hs, sizeof(hs));
+            hs.hit = true; hs.tri = triIdx; hs.world = w; hs.uv = uv; hs.target = h.target;
+            stamp_decal(p, *tp, viewProj, hs);
+        } else {
+            stamp(p, *tp, viewProj, w, uv, triIdx, p->brush.mode == TS_BRUSH_MASK);
+        }
     }
     p->lastWorld = h.world;
     p->lastU = h.uv.x; p->lastV = h.uv.y;
@@ -573,13 +673,12 @@ void painter_set_active_target(Painter* p, u32 target) {
     for (u32 i = 0; i < p->tpCount; i++) if (p->tp[i].target == target) { p->activeTarget = (i32)i; return; }
 }
 
-void painter_regen_camo(Painter* p, u32 target) {
+void painter_regen_camo(Painter* p, u32 target, const M4& viewProj) {
     TargetPaint* tp = target_of(p, target);
     if (!tp) return;
     CamoParams& cp = p->camo[target];
     SceneCB s;
-    M4 identity = m4ident();
-    fill_scene(p, *tp, identity, &s);
+    fill_scene(p, *tp, viewProj, &s);
     s.camoScale = cp.scale; s.camoSeed = cp.seed; s.camoFeather = cp.feather;
     for (int i = 0; i < 3; i++) {
         f32* dst = i == 0 ? &s.c0r : (i == 1 ? &s.c1r : &s.c2r);
@@ -593,116 +692,41 @@ void painter_regen_camo(Painter* p, u32 target) {
         painter_composite(p, target);
         return;
     }
-    // The camo generator is world-space noise, so it needs a real camera matrix for
-    // depth; identity is fine because every fragment writes alpha 1 and the ownership
-    // pass is what decides who wins.
+    // The camo generator is world-space noise; ownership needs the real camera matrix
+    // so shared texels are coloured by the surface the user is looking at, not by
+    // whichever owner an identity projection's world-Z ordering happens to pick.
     draw_to(p, *tp, &tp->camo, &p->shCamo, &s, 0, true, true, true, 0, 0, 0, 0);
     painter_composite(p, target);
 }
 
-void painter_regen_decals(Painter* p, u32 target) {
-    TargetPaint* tp = target_of(p, target);
-    if (!tp) return;
-    Gfx* g = p->gfx;
-    g->ctx->ClearRenderTargetView(tp->decal.rtv, (float[4]){ 0, 0, 0, 0 });
-
-    M4 viewProj = m4ident();
-    for (u32 i = 0; i < p->decalCount; i++) {
-        Decal& dc = p->decals[i];
-        if (!dc.used || (u32)dc.target != target) continue;
-        SceneCB s;
-        fill_scene(p, *tp, viewProj, &s);
-        s.decalInv = dc.xform;
-        s.decalW = dc.sizeW; s.decalH = dc.sizeH;
-        s.slabDepth = dc.depth; s.decalOpacity = dc.opacity;
-        ID3D11ShaderResourceView* srv = (dc.shape >= 0 && (u32)dc.shape < p->shapeCount)
-                                          ? p->shapeTex[dc.shape].srv : tp->base.srv;
-        // One pass per decal, accumulating with alpha-over onto the cleared decal layer.
-        cbuf_update(g, &p->cbScene, &s, sizeof(s));
-        gfx_begin(g, &tp->decal, &tp->depth, 0, 0, 0, 0, 1.0f);
-        PassState ps; ZeroMemory(&ps, sizeof(ps));
-        ps.rs = g->rsNoCullScissor;
-        ps.bs = g->blendAlpha;
-        ps.ds = g->dsTestLessEq;
-        ps.vsConst = &p->cbScene;
-        ps.srv = srv;
-        ps.samp = g->samplerLinear;
-        D3D11_RECT full = { 0, 0, (LONG)tp->w, (LONG)tp->h };
-        g->ctx->RSSetScissorRects(1, &full);
-        // Ownership first so a decal on a hidden surface cannot bleed through.
-        PassState po = ps; po.bs = g->blendNoWrite; po.ds = g->dsTestLess;
-        gfx_draw(g, &p->shOwnership, &tp->vb, &tp->ib, &po);
-        gfx_draw(g, &p->shDecal, &tp->vb, &tp->ib, &ps);
-        gfx_end(g);
+// png/jpg/tga/bmp through stb (the same decoder the model textures use). The bytes live
+// in the painter scratch arena only until they are decoded; the GPU texture outlives them.
+i32 painter_import_decal_tex(Painter* p, const char* pathUtf8) {
+    if (p->customCount >= TS_MAX_CUSTOM_DECALS) {
+        ts_log(TS_LOG_WARN, "decal image slots full (%u)", p->customCount);
+        return -1;
     }
-    painter_composite(p, target);
-}
-
-i32 painter_add_decal(Painter* p, u32 target, int shape, const Hit& placeAt) {
-    if (p->decalCount >= TS_MAX_DECALS) return -1;
-    for (u32 i = 0; i < TS_MAX_DECALS; i++) {
-        if (p->decals[i].used) continue;
-        Decal& dc = p->decals[i];
-        if (i + 1 > p->decalCount) p->decalCount = i + 1;   // slots are scanned to this bound
-        ZeroMemory(&dc, sizeof(dc));
-        dc.used = true;
-        dc.target = (i32)target;
-        dc.shape = shape;
-        dc.texSlot = -1;
-        dc.sizeW = 0.6f; dc.sizeH = 0.6f;
-        dc.depth = 0.15f;
-        dc.opacity = 1.0f;
-        snprintf(dc.name, sizeof(dc.name), "%s", painter_shape_name(shape));
-        // Orient the slab along the surface normal implied by the hit.
-        Vec3 n = v3(placeAt.world.x, placeAt.world.y, placeAt.world.z);
-        (void)n;
-        painter_update_decal(p, (i32)i, placeAt);
-        painter_regen_decals(p, target);
-        return (i32)i;
-    }
-    return -1;
-}
-
-bool painter_update_decal(Painter* p, i32 id, const Hit& placeAt) {
-    if (id < 0 || (u32)id >= p->decalCount || !p->decals[id].used) return false;
-    Decal& dc = p->decals[id];
-    // Build decal-local -> world: the slab axis is the surface normal at the hit,
-    // derived from the triangle's own geometry so it does not depend on stored normals.
-    const Tri& t = p->tris[placeAt.tri];
-    Vec3 n = v3cross(v3sub(t.b, t.a), v3sub(t.c, t.a));
-    f32 nl = v3len(n);
-    if (nl < 1e-8f) return false;
-    n.x /= nl; n.y /= nl; n.z /= nl;
-    Vec3 up = (fabsf(n.y) > 0.9f) ? v3(1, 0, 0) : v3(0, 1, 0);
-    Vec3 xr = v3cross(up, n);
-    f32 xl = v3len(xr); if (xl < 1e-6f) return false;
-    xr.x /= xl; xr.y /= xl; xr.z /= xl;
-    Vec3 yr = v3cross(n, xr);
-
-    // decalInv maps world -> decal space, so build its inverse (decal -> world) and
-    // invert by transpose (the basis is orthonormal).
-    M4 d2w; ZeroMemory(&d2w, sizeof(d2w));
-    d2w.m[0] = xr.x; d2w.m[1] = yr.x; d2w.m[2] = n.x;  d2w.m[3] = 0;
-    d2w.m[4] = xr.y; d2w.m[5] = yr.y; d2w.m[6] = n.y;  d2w.m[7] = 0;
-    d2w.m[8] = xr.z; d2w.m[9] = yr.z; d2w.m[10] = n.z; d2w.m[11] = 0;
-    d2w.m[12] = placeAt.world.x; d2w.m[13] = placeAt.world.y; d2w.m[14] = placeAt.world.z; d2w.m[15] = 1;
-    // Invert: transpose the rotation part, negate appropriately.
-    M4 inv; ZeroMemory(&inv, sizeof(inv));
-    for (int r = 0; r < 3; r++) for (int c = 0; c < 3; c++) inv.m[r * 4 + c] = d2w.m[c * 4 + r];
-    inv.m[12] = -(d2w.m[12] * inv.m[0] + d2w.m[13] * inv.m[4] + d2w.m[14] * inv.m[8]);
-    inv.m[13] = -(d2w.m[12] * inv.m[1] + d2w.m[13] * inv.m[5] + d2w.m[14] * inv.m[9]);
-    inv.m[14] = -(d2w.m[12] * inv.m[2] + d2w.m[13] * inv.m[6] + d2w.m[14] * inv.m[10]);
-    inv.m[15] = 1;
-    dc.xform = inv;
-    return true;
-}
-
-bool painter_delete_decal(Painter* p, i32 id) {
-    if (id < 0 || (u32)id >= p->decalCount || !p->decals[id].used) return false;
-    u32 target = (u32)p->decals[id].target;
-    p->decals[id].used = false;
-    painter_regen_decals(p, target);
-    return true;
+    size_t len = 0;
+    void* buf = ts_read_file(&p->scratch, pathUtf8, &len);
+    if (!buf) return -1;
+    int w = 0, h = 0, c = 0;
+    stbi_uc* px = stbi_load_from_memory((const stbi_uc*)buf, (int)len, &w, &h, &c, 4);
+    if (!px) { ts_log(TS_LOG_ERROR, "decal image not decodable: %s", pathUtf8); return -1; }
+    Texture t;
+    bool ok = tex_create_rgba8(p->gfx, &t, (u32)w, (u32)h, false, false, false, px, (u32)w * 4);
+    stbi_image_free(px);
+    if (!ok) { ts_log(TS_LOG_ERROR, "decal texture create failed: %s", pathUtf8); return -1; }
+    u32 slot = p->customCount++;
+    p->customTex[slot] = t;
+    p->customW[slot] = (u32)w;
+    p->customH[slot] = (u32)h;
+    const char* base = strrchr(pathUtf8, '/');
+    const char* b2 = strrchr(pathUtf8, '\\');
+    if (b2 && (!base || b2 > base)) base = b2;
+    snprintf(p->customName[slot], sizeof(p->customName[slot]), "%s", base ? base + 1 : pathUtf8);
+    ts_log(TS_LOG_INFO, "decal image imported: %s (%dx%d) -> slot %u",
+           p->customName[slot], w, h, slot);
+    return (i32)slot;
 }
 
 void painter_composite(Painter* p, u32 target) {
@@ -764,7 +788,8 @@ bool painter_undo(Painter* p) {
     UndoEntry& e = p->undo[p->undoCount - 1];
     TargetPaint* tp = target_of(p, e.target);
     if (!tp) return false;
-    Texture& layer = (e.kind == 1) ? tp->paintMask : tp->paint;
+    Texture& layer = (e.kind == TS_BRUSH_MASK) ? tp->paintMask
+                   : (e.kind == TS_BRUSH_DECAL) ? tp->decal : tp->paint;
     D3D11_BOX box = { 0, 0, 0, e.w, e.h, 1 };
     p->gfx->ctx->UpdateSubresource(layer.tex, 0, &box, e.prev, e.w * 4, 0);
     painter_composite(p, e.target);

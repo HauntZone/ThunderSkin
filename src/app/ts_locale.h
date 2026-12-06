@@ -34,6 +34,7 @@ enum { TS_LANG_EN = 0, TS_LANG_ZH = 1, TS_LANG_COUNT };
     X(COLOUR,           "colour",                               "颜色")                                \
     X(MODE_COLOUR,      "paint COLOUR (RGB)",                   "绘制颜色（RGB）")                     \
     X(MODE_MASK,        "paint MASK (camo overlay alpha)",      "绘制遮罩（迷彩覆盖 alpha）")          \
+    X(MODE_DECAL,       "stamp DECAL (tip = shape or image)",   "盖贴花（笔尖=形状或图片）")           \
     X(SHOW_TARGETS,     "show paint targets",                   "显示绘制目标")                        \
     X(TARGET_ROW,       "%s target %u   %ux%u   %u tris",      "%s目标 %u   %u×%u   %u 面")           \
     X(SEC_CAMO,         "CAMOUFLAGE (world-space noise blocks)","迷彩（世界空间噪声色块）")            \
@@ -42,11 +43,12 @@ enum { TS_LANG_EN = 0, TS_LANG_ZH = 1, TS_LANG_COUNT };
     X(CAMO_FEATHER,     "feather",                              "羽化")                                \
     X(CAMO_SEED,        "seed",                                 "随机种子")                            \
     X(CAMO_COLOUR,      "camo colour %d",                       "迷彩颜色 %d")                         \
-    X(SEC_DECAL,        "DECALS (click the model to place)",    "贴花（点击模型放置）")                \
-    X(DECAL_SHAPE,      "shape: %s",                            "形状：%s")                             \
-    X(DECAL_PLACED,     "placed: %u",                           "已放置：%u")                           \
-    X(DECAL_PLACE,      "place at last hit",                    "放在命中处")                          \
-    X(DECAL_DELETE,     "delete last",                          "删除最后一个")                        \
+    X(SEC_DECAL,        "DECAL BRUSH (drag on the model)",      "贴花笔刷（在模型上拖动）")            \
+    X(DECAL_SHAPE,      "tip: %s",                              "笔尖：%s")                            \
+    X(DECAL_IMPORT,     "import decal image...",                "导入贴花图片…")                       \
+    X(DLG_DECAL_TITLE,  "Open decal image",                     "打开贴花图片")                        \
+    X(DLG_DECAL_FILTER, "Images (*.png;*.jpg;*.jpeg;*.tga;*.bmp)",                                   \
+                        "图片 (*.png;*.jpg;*.jpeg;*.tga;*.bmp)")                                      \
     X(SEC_EXPORT,       "EXPORT (UserSkins folder)",            "导出（UserSkins 文件夹）")            \
     X(EXPORT_DIR,       "export folder",                        "导出目录")                            \
     X(TMPL_DIR,         "template folder (optional)",           "模板目录（可选）")                    \

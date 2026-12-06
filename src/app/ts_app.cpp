@@ -203,9 +203,10 @@ struct AppState {
     f32 brushHardness = 0.6f;
     f32 brushOpacity = 0.85f;
     f32 brushColor[4] = { 0.75f, 0.12f, 0.10f, 1.0f };
-    int maskMode = 0;              // paint the camouflage mask instead of the colour
+    int brushMode = 0;           // TS_BRUSH_*: colour / camo mask / decal stamp
     int activeTarget = 0;
     int decalShape = 0;
+    int decalCustom = -1;      // >=0: place from painter customTex slot instead of decalShape
     int showTargets = 1;
     int showReport = 1;
     char exportDir[256] = "out/skin";
@@ -347,6 +348,7 @@ static bool swap_model(Gfx* gfx, MeshDB* mesh, View* view, Painter* pn, Camera* 
 
     snprintf(st->modelPath, sizeof(st->modelPath), "%s", path);
     st->activeTarget = 0;
+    st->decalCustom = -1;                    // imported decal textures died with the old painter
     st->lastExportOk = -1;                     // old export verdict says nothing about the new model
     mesh_report(mesh);
     ts_log(TS_LOG_INFO, "model switched to %s (paint state and undo history reset)", path);
@@ -372,7 +374,8 @@ static void apply_ui_language(NkD3D11* nk, AppState* st) {
 // ---------------------------------------------------------------------------
 
 static void build_ui(NkD3D11* n, Painter* pn, TsTemplate* tmpl, AppState* st,
-                     const char* modelPath, const MeshDB* m, f64 fps, u32 w, u32 h) {
+                     const char* modelPath, const MeshDB* m, f64 fps, u32 w, u32 h,
+                     const M4& viewProj) {
     struct nk_context* c = n->ctx;
     f32 scale = n->uiScale > 0.5f ? n->uiScale : 1.0f;
     // The panel is 700 px tall by design, but never taller than the viewport: on a
@@ -475,9 +478,11 @@ static void build_ui(NkD3D11* n, Painter* pn, TsTemplate* tmpl, AppState* st,
     // One widget per row: nuklear gives the second widget in a single-column row no
     // space at all, which is why these were invisible before.
     nk_layout_row_dynamic(c, (f32)22 * scale, 1);
-    if (nk_option_label(c, TS(MODE_COLOUR), st->maskMode == 0)) st->maskMode = 0;
+    if (nk_option_label(c, TS(MODE_COLOUR), st->brushMode == TS_BRUSH_COLOUR)) st->brushMode = TS_BRUSH_COLOUR;
     nk_layout_row_dynamic(c, (f32)22 * scale, 1);
-    if (nk_option_label(c, TS(MODE_MASK), st->maskMode == 1)) st->maskMode = 1;
+    if (nk_option_label(c, TS(MODE_MASK), st->brushMode == TS_BRUSH_MASK)) st->brushMode = TS_BRUSH_MASK;
+    nk_layout_row_dynamic(c, (f32)22 * scale, 1);
+    if (nk_option_label(c, TS(MODE_DECAL), st->brushMode == TS_BRUSH_DECAL)) st->brushMode = TS_BRUSH_DECAL;
 
     // ---- targets
     nk_layout_row_dynamic(c, (f32)6 * scale, 1); nk_spacing(c, 1);
@@ -508,7 +513,7 @@ static void build_ui(NkD3D11* n, Painter* pn, TsTemplate* tmpl, AppState* st,
     nk_layout_row_dynamic(c, (f32)22 * scale, 1);
     int vis = cp.visible ? 1 : 0;
     nk_checkbox_label(c, TS(ENABLED), &vis);
-    if (vis != (cp.visible ? 1 : 0)) { cp.visible = vis != 0; painter_regen_camo(pn, (u32)at); }
+    if (vis != (cp.visible ? 1 : 0)) { cp.visible = vis != 0; painter_regen_camo(pn, (u32)at, viewProj); }
 
     // One slider per row. Regeneration is driven only by an actual change: calling
     // painter_regen_camo unconditionally re-rendered a 2048^2 atlas every frame.
@@ -543,36 +548,41 @@ static void build_ui(NkD3D11* n, Painter* pn, TsTemplate* tmpl, AppState* st,
             camoDirty = true;
         }
     }
-    if (camoDirty) painter_regen_camo(pn, (u32)at);
+    if (camoDirty) painter_regen_camo(pn, (u32)at, viewProj);
 
     // ---- decals
     nk_layout_row_dynamic(c, (f32)6 * scale, 1); nk_spacing(c, 1);
     nk_layout_row_dynamic(c, (f32)22 * scale, 1);
     nk_label(c, TS(SEC_DECAL), NK_TEXT_LEFT);
     nk_layout_row_dynamic(c, (f32)20 * scale, 1);
-    snprintf(line, sizeof(line), TS(DECAL_SHAPE), ts_shape_name(st->decalShape));
-    if (nk_combo_begin_label(c, line, nk_vec2(320 * scale, 170 * scale))) {
+    // A model swap destroys the painter (and with it the imported textures), so a stale
+    // slot must not survive into placement: it would silently select no texture at all.
+    if (st->decalCustom >= (i32)pn->customCount) st->decalCustom = -1;
+    snprintf(line, sizeof(line), TS(DECAL_SHAPE),
+             st->decalCustom >= 0 ? pn->customName[st->decalCustom] : ts_shape_name(st->decalShape));
+    if (nk_combo_begin_label(c, line, nk_vec2(320 * scale, 220 * scale))) {
         nk_layout_row_dynamic(c, (f32)20 * scale, 1);
         for (int s = 0; s < TS_SHAPE_COUNT; s++) {
             char nm[48]; snprintf(nm, sizeof(nm), "%s", ts_shape_name(s));
-            if (nk_button_label(c, nm)) st->decalShape = s;
+            if (nk_button_label(c, nm)) { st->decalShape = s; st->decalCustom = -1; }
+        }
+        for (u32 s = 0; s < pn->customCount; s++) {
+            char nm[72]; snprintf(nm, sizeof(nm), "* %s", pn->customName[s]);
+            if (nk_button_label(c, nm)) { st->decalCustom = (i32)s; st->decalShape = -1; }
         }
         nk_combo_end(c);
     }
-    nk_layout_row_dynamic(c, (f32)20 * scale, 3);
-    u32 placed = 0;
-    for (u32 i = 0; i < pn->decalCount; i++) if (pn->decals[i].used) placed++;
-    snprintf(line, sizeof(line), TS(DECAL_PLACED), placed);
-    nk_label(c, line, NK_TEXT_LEFT);
-    if (nk_button_label(c, TS(DECAL_PLACE))) {
-        Hit h; ZeroMemory(&h, sizeof(h));
-        if (pn->lastTriValid) { h.tri = pn->lastTri; h.world = pn->lastWorld; h.target = pn->tp[pn->activeTarget].target; }
-        if (h.target >= 0) painter_add_decal(pn, (u32)h.target, st->decalShape, h);
+    nk_layout_row_dynamic(c, (f32)20 * scale, 1);
+    if (nk_button_label(c, TS(DECAL_IMPORT))) {
+        char path[512];
+        if (win_pick_file(st->hwnd, path, sizeof(path), TS(DLG_DECAL_TITLE), TS(DLG_DECAL_FILTER),
+                          "*.png;*.jpg;*.jpeg;*.tga;*.bmp", TS(DLG_ALL_FILTER))) {
+            i32 slot = painter_import_decal_tex(pn, path);
+            if (slot >= 0) { st->decalCustom = slot; st->decalShape = -1; }
+            else snprintf(st->note, sizeof(st->note), "%s", path);   // panel must say why nothing happened
+        }
     }
-    if (nk_button_label(c, TS(DECAL_DELETE))) {
-        for (i32 i = (i32)pn->decalCount - 1; i >= 0; i--)
-            if (pn->decals[i].used) { painter_delete_decal(pn, i); break; }
-    }
+    nk_layout_row_dynamic(c, (f32)18 * scale, 1);
 
     // ---- export
     nk_layout_row_dynamic(c, (f32)6 * scale, 1); nk_spacing(c, 1);
@@ -731,7 +741,7 @@ int main(int argc, char** argv) {
         if (picked) {
             pn.brush.radius = 0.6f; pn.brush.hardness = 0.9f; pn.brush.opacity = 1.0f;
             pn.brush.color[0] = 1.0f; pn.brush.color[1] = 0.0f; pn.brush.color[2] = 0.0f;
-            pn.brush.maskMode = false;
+            pn.brush.mode = TS_BRUSH_COLOUR;
             if (!painter_stroke_begin(&pn, h)) fails++;
             // Move along the surface by re-picking a fan of rays near the centre.
             for (int i = 0; i < 24; i++) {
@@ -803,20 +813,103 @@ int main(int argc, char** argv) {
 
         // Camo generator.
         pn.camo[tp.target].visible = true;
-        painter_regen_camo(&pn, tp.target);
+        painter_regen_camo(&pn, tp.target, cam.viewProj);
         painter_readback(&pn, tp.target, after);
         u64 camoChanged = 0;
         for (size_t i = 0; i < (size_t)res * res; i++) if (memcmp(before + i * 4, after + i * 4, 4)) camoChanged++;
         ts_log(camoChanged > 1000 ? TS_LOG_INFO : TS_LOG_WARN, "camo layer changed %llu texel(s)",
                (unsigned long long)camoChanged);
         pn.camo[tp.target].visible = false;
-        painter_regen_camo(&pn, tp.target);
+        painter_regen_camo(&pn, tp.target, cam.viewProj);
 
-        // Decal placement.
+        // Decal brush: the placement paradigm is gone -- the tip follows the stroke, so
+        // "where does it land" is answered by the cursor. Stroke with the built-in
+        // circle tip, prove the decal layer filled and the stamp is on screen, prove
+        // undo restores the layer byte-exactly, then repeat with an imported magenta
+        // image through the real import path.
         if (picked) {
-            i32 id = painter_add_decal(&pn, (u32)h.target, 0, h);
-            ts_log(id >= 0 ? TS_LOG_INFO : TS_LOG_ERROR, "decal placement: id %d", id);
-            if (id < 0) fails++;
+            u8* db = (u8*)malloc(bytes);
+            u8* da = (u8*)malloc(bytes);
+            tex_readback_rgba8(&gfx, &tp.decal, db);
+            pn.brush.mode = TS_BRUSH_DECAL;
+            pn.brush.decalShape = 0; pn.brush.decalSlot = -1;
+            pn.brush.radius = 0.6f; pn.brush.hardness = 0.9f; pn.brush.opacity = 1.0f;
+            if (!painter_stroke_begin(&pn, h)) fails++;
+            for (int i = 0; i < 12; i++) {
+                Hit h2;
+                cam_ray(&cam, 1.0f, a.width / 2 + i * 4, a.height / 2, a.width, a.height, &r);
+                if (painter_pick(&pn, r, &h2)) painter_stroke_move(&pn, cam.viewProj, h2);
+            }
+            painter_stroke_end(&pn);
+            u64 dnz = 0;
+            if (tex_readback_rgba8(&gfx, &tp.decal, da)) {
+                for (size_t i = 0; i < (size_t)res * res; i++) if (da[i * 4 + 3]) dnz++;
+                ts_log(dnz > 500 ? TS_LOG_INFO : TS_LOG_ERROR,
+                       "decal-brush stroke wrote %llu decal texel(s)", (unsigned long long)dnz);
+                if (dnz <= 500) fails++;
+            }
+            Texture off2;
+            if (tex_create_fmt(&gfx, &off2, a.width, a.height, DXGI_FORMAT_R8G8B8A8_UNORM, true, false)) {
+                view_render(&view, &cam, off2.rtv, off2.w, off2.h);
+                gfx_end(&gfx);
+                u8* shot = (u8*)malloc((size_t)off2.w * off2.h * 4);
+                if (shot && tex_readback_rgba8(&gfx, &off2, shot)) {
+                    // Forensic picture: --selftest --screenshot x.png yields this frame,
+                    // so a human can see what the pixel lock proved.
+                    if (a.shot) write_png(a.shot, shot, off2.w, off2.h);
+                    const u8* p = shot + ((size_t)(off2.h / 2) * off2.w + off2.w / 2) * 4;
+                    bool whiteSeen = p[0] > 110 && p[1] > 110 && p[2] > 100;
+                    ts_log(whiteSeen ? TS_LOG_INFO : TS_LOG_ERROR,
+                           "decal stamp visible at the brushed pixel: rgb(%u,%u,%u)%s",
+                           p[0], p[1], p[2],
+                           whiteSeen ? "" : " -- decal layer never reaches the screen");
+                    if (!whiteSeen) fails++;
+                }
+                free(shot);
+                tex_destroy(&gfx, &off2);
+            }
+            painter_undo(&pn);
+            u64 ddiff = 0;
+            if (tex_readback_rgba8(&gfx, &tp.decal, da)) {
+                for (size_t i = 0; i < (size_t)res * res; i++)
+                    if (memcmp(db + i * 4, da + i * 4, 4)) ddiff++;
+                ts_log(ddiff == 0 ? TS_LOG_INFO : TS_LOG_ERROR,
+                       "decal undo: %s (%llu texel(s) still differ)",
+                       ddiff == 0 ? "byte-exact restore" : "FAILED", (unsigned long long)ddiff);
+                if (ddiff) fails++;
+            }
+            {
+                u8* mg = (u8*)malloc(64 * 64 * 4);
+                for (int i = 0; i < 64 * 64; i++) {
+                    mg[i * 4] = 255; mg[i * 4 + 1] = 0; mg[i * 4 + 2] = 255; mg[i * 4 + 3] = 255;
+                }
+                bool wrote = write_png("out/selftest_decal.png", mg, 64, 64);
+                free(mg);
+                i32 slot = wrote ? painter_import_decal_tex(&pn, "out/selftest_decal.png") : -1;
+                ts_log(slot >= 0 ? TS_LOG_INFO : TS_LOG_ERROR, "custom decal tip import: slot %d", slot);
+                if (slot < 0) fails++;
+                else {
+                    pn.brush.decalShape = -1; pn.brush.decalSlot = slot;
+                    if (!painter_stroke_begin(&pn, h)) fails++;
+                    for (int i = 0; i < 6; i++) {
+                        Hit h2;
+                        cam_ray(&cam, 1.0f, a.width / 2 + i * 4, a.height / 2, a.width, a.height, &r);
+                        if (painter_pick(&pn, r, &h2)) painter_stroke_move(&pn, cam.viewProj, h2);
+                    }
+                    painter_stroke_end(&pn);
+                    u64 mag = 0;
+                    if (tex_readback_rgba8(&gfx, &tp.decal, da))
+                        for (size_t i = 0; i < (size_t)res * res; i++)
+                            if (da[i * 4 + 3] && da[i * 4] > 180 && da[i * 4 + 2] > 180 && da[i * 4 + 1] < 120) mag++;
+                    ts_log(mag > 100 ? TS_LOG_INFO : TS_LOG_ERROR,
+                           "custom tip stamped %llu magenta texel(s)", (unsigned long long)mag);
+                    if (mag <= 100) fails++;
+                    painter_undo(&pn);
+                }
+            }
+            pn.brush.mode = TS_BRUSH_COLOUR;
+            pn.brush.decalShape = 0; pn.brush.decalSlot = -1;
+            free(db); free(da);
         }
 
         // Export + validate, with a synthesised template (the honest no-template case).
@@ -857,7 +950,7 @@ int main(int argc, char** argv) {
                     painter_readback(&pn, tp2->target, pb);
                     pn.brush.radius = 0.6f; pn.brush.hardness = 0.9f; pn.brush.opacity = 1.0f;
                     pn.brush.color[0] = 0.1f; pn.brush.color[1] = 0.4f; pn.brush.color[2] = 1.0f;
-                    pn.brush.maskMode = false;
+                    pn.brush.mode = TS_BRUSH_COLOUR;
                     bool sb = painter_stroke_begin(&pn, h2);
                     u32 moves = 0, picks = 0;
                     for (int i = 0; i < 12; i++) {
@@ -1081,7 +1174,7 @@ int main(int argc, char** argv) {
             // visual proof that painting works, not just a counter in the selftest.
             pn.brush.radius = 0.35f; pn.brush.hardness = 0.85f; pn.brush.opacity = 1.0f;
             pn.brush.color[0] = 0.85f; pn.brush.color[1] = 0.15f; pn.brush.color[2] = 0.10f;
-            pn.brush.maskMode = false;
+            pn.brush.mode = TS_BRUSH_COLOUR;
             Ray r; Hit h;
             cam_ray(&cam, (f32)a.width / a.height, a.width / 2, a.height / 2, a.width, a.height, &r);
             if (painter_pick(&pn, r, &h)) {
@@ -1118,7 +1211,7 @@ int main(int argc, char** argv) {
         QueryPerformanceCounter(&t0); QueryPerformanceFrequency(&freq);
         for (u32 f = 0; f < a.frames; f++) {
             view_render(&view, &cam, off.rtv, off.w, off.h);
-            if (haveUI) { build_ui(&nk, &pn, &tmpl, &st, st.modelPath, &mesh, 0.0, off.w, off.h); nkd3d_render(&nk, off.rtv, off.w, off.h); }
+            if (haveUI) { build_ui(&nk, &pn, &tmpl, &st, st.modelPath, &mesh, 0.0, off.w, off.h, cam.viewProj); nkd3d_render(&nk, off.rtv, off.w, off.h); }
             gfx_end(&gfx);
         }
         QueryPerformanceCounter(&t1);
@@ -1207,7 +1300,9 @@ int main(int argc, char** argv) {
         pn.brush.opacity = app.brushOpacity;
         pn.brush.color[0] = app.brushColor[0]; pn.brush.color[1] = app.brushColor[1];
         pn.brush.color[2] = app.brushColor[2]; pn.brush.color[3] = 1.0f;
-        pn.brush.maskMode = app.maskMode != 0;
+        pn.brush.mode = app.brushMode;
+        pn.brush.decalShape = app.decalCustom >= 0 ? -1 : app.decalShape;
+        pn.brush.decalSlot = app.decalCustom;
         pn.lastTriValid = pn.lastTri < pn.triCount;
 
         // Ctrl+Z is undo for the canvas and, inside a text field, undo for the field.
@@ -1215,14 +1310,23 @@ int main(int argc, char** argv) {
         if (win.keyZ && win.ctrl && !win.uiTextFocus) painter_undo(&pn);
         if (win.keyY && win.ctrl && !win.uiTextFocus) painter_redo(&pn);
 
-        if (win.lmb && !uiHolds) {
+        // Hover pick, once per frame while the cursor is over the viewport: "place at
+        // last hit" must mean where the cursor IS on the model, not where the last
+        // stroke ended (the old lastTri/lastWorld source made decal placement look
+        // random -- the 2026-12 "position cannot be determined" report). The paint
+        // branch below reuses this hit, so the frame still costs one raycast.
+        if (!uiHolds) {
             Ray r;
             cam_ray(&cam, (f32)win.w / (f32)(win.h ? win.h : 1), win.mx, win.my, win.w, win.h, &r);
-            Hit h;
-            if (painter_pick(&pn, r, &h)) {
-                if (!painting) { painter_stroke_begin(&pn, h); painting = true; }
-                else painter_stroke_move(&pn, cam.viewProj, h);
-                pn.lastHit = h; pn.lastHitValid = true;
+            Hit hh;
+            pn.lastHitValid = painter_pick(&pn, r, &hh);
+            if (pn.lastHitValid) pn.lastHit = hh;
+        }
+
+        if (win.lmb && !uiHolds) {
+            if (pn.lastHitValid) {
+                if (!painting) { painter_stroke_begin(&pn, pn.lastHit); painting = true; }
+                else painter_stroke_move(&pn, cam.viewProj, pn.lastHit);
             }
         } else if (painting) {
             painter_stroke_end(&pn);
@@ -1242,7 +1346,7 @@ int main(int argc, char** argv) {
                        (unsigned)pend, cp0, nkd3d_text_focused(&nk) ? 1 : 0);
             }
             nkd3d_input(&nk, &win);
-            build_ui(&nk, &pn, &tmpl, &app, app.modelPath, &mesh, fps, sc.w, sc.h);
+            build_ui(&nk, &pn, &tmpl, &app, app.modelPath, &mesh, fps, sc.w, sc.h, cam.viewProj);
             nkd3d_render(&nk, sc.rtv, sc.w, sc.h);
 
             // The IME candidate window is placed where the user clicked to focus the
