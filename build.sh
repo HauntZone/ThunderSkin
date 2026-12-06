@@ -8,8 +8,12 @@ cd "$(dirname "$0")" || exit 1
 mkdir -p build
 
 CXX="g++"
-CXXFLAGS="-std=c++17 -fno-exceptions -fno-rtti -O2 -g0 -Wall -Wno-unused-function -Wno-sign-compare -DWIN32_LEAN_AND_MEAN -DNOMINMAX -D_CRT_SECURE_NO_WARNINGS"
-LIBS="-ld3d11 -ldxgi -ld3dcompiler -luser32 -lgdi32 -lkernel32 -lole32 -lshell32 -lcomdlg32 -static -static-libgcc"
+CXXFLAGS="-std=c++17 -fno-exceptions -fno-rtti -O2 -g0 -Wall -Wno-unused-function -Wno-sign-compare -finput-charset=UTF-8 -fexec-charset=UTF-8 -DWIN32_LEAN_AND_MEAN -DNOMINMAX -D_CRT_SECURE_NO_WARNINGS"
+# imm32: the IME composition/candidate window placement in ts_window.cpp.
+# The charset flags are not decoration: the UI string table is UTF-8 source and the
+# app's text currency is UTF-8 bytes. If either flag were dropped on a toolchain with
+# different defaults, Chinese labels would compile fine and print the wrong thing.
+LIBS="-ld3d11 -ldxgi -ld3dcompiler -luser32 -lgdi32 -lkernel32 -lole32 -lshell32 -lcomdlg32 -limm32 -static -static-libgcc"
 
 GFX="src/gfx/ts_d3d.cpp"
 MODEL="src/model/ts_mesh.cpp src/model/ts_cgltf.cpp"
@@ -26,7 +30,7 @@ for t in $targets; do
     spike3) out=build/spike3.exe; srcs="tests/spike3_dds.cpp $STB src/tex/ts_encode.cpp src/tex/ts_rgbcx.cpp" ;;
     spike4) out=build/spike4.exe; srcs="tests/spike4_ownership.cpp $GFX $MODEL $STB src/tex/ts_encode.cpp src/tex/ts_rgbcx.cpp" ;;
     app)    out=build/thunderskin.exe
-            srcs="src/app/ts_app.cpp src/app/ts_window.cpp src/gfx/ts_view.cpp src/gfx/ts_d3d.cpp src/gfx/ts_nk_d3d11.cpp src/paint/ts_paint.cpp src/paint/ts_bvh.cpp src/wt/ts_wt.cpp src/tex/ts_encode.cpp src/tex/ts_rgbcx.cpp $MODEL $STB src/tex/ts_stbw.cpp" ;;
+            srcs="src/app/ts_app.cpp src/app/ts_window.cpp src/app/ts_locale.cpp src/gfx/ts_view.cpp src/gfx/ts_d3d.cpp src/gfx/ts_nk_d3d11.cpp src/paint/ts_paint.cpp src/paint/ts_bvh.cpp src/wt/ts_wt.cpp src/tex/ts_encode.cpp src/tex/ts_rgbcx.cpp $MODEL $STB src/tex/ts_stbw.cpp" ;;
     *)      echo "unknown target: $t"; rc=1; continue ;;
   esac
   echo "== $t"

@@ -20,11 +20,13 @@
 #include "../tex/ts_encode.h"
 #include "../wt/ts_wt.h"
 #include "../app/ts_window.h"
+#include "../app/ts_locale.h"
 
 #include "../../vendor/stb_image_write.h"   // implementation in src/tex/ts_stbw.cpp
 #include <stdio.h>
 #include <stdlib.h>
 #include <direct.h>
+#include <shellapi.h>   // CommandLineToArgvW (WIN32_LEAN_AND_MEAN strips it)
 
 static void usage() {
     printf(
@@ -41,16 +43,24 @@ static void usage() {
         "  --vehicle <id>          vehicle internal id, i.e. the .blk base name\n"
         "  --template <dir>        a game-generated UserSkins template folder to take\n"
         "                          the from: patterns from (strongly recommended)\n"
+        "  --lang <zh|en>          UI language (default: the system UI language)\n"
+        "  --no-cjk-font           do not merge a Chinese face into the UI font atlas\n"
+        "                          (saves ~190 ms and an 8 MB atlas; turns Chinese\n"
+        "                          labels off)\n"
         "  --selftest              scripted paint / undo / export regression, exit code 0 = pass\n"
         "  --paint-demo            stroke across the model, then screenshot (visual proof)\n"
-        "  --log-input             log each wheel decision (overUI, dist, panelScrollY)\n"
+        "  --log-input             log each wheel decision (overUI, dist, panelScrollY) and\n"
+        "                          every character the text fields receive\n"
         "  --width <px> --height <px>\n"
         "  --adapter <n>           DXGI adapter index (default: most VRAM)\n"
+        "  --ui-scroll <px>        force the sidebar scroll offset (screenshot aid)\n"
         "  --dist <u> --yaw <r> --pitch <r> --no-vsync --no-ui\n"
         "\n"
         "in window: LEFT drag paints, RIGHT drag orbits, wheel zooms, Ctrl+Z undo, ESC quit\n"
         "the sidebar owns the cursor: over it the wheel scrolls the panel and does not zoom,\n"
-        "and dragging a slider never paints on the model\n");
+        "and dragging a slider never paints on the model\n"
+        "text fields: click to focus, type or use an IME (Chinese input works through the\n"
+        "system input method; Ctrl+C/X/V copy/cut/paste, ESC leaves the field)\n");
 }
 
 struct Args {
@@ -60,6 +70,7 @@ struct Args {
     const char* fmt = "dds";
     const char* vehicle = 0;
     const char* tmpl = 0;
+    const char* lang = 0;          // NULL = follow the system UI language
     u32 width = 1280, height = 800;
     u32 frames = 1;
     bool headless = false;
@@ -67,16 +78,42 @@ struct Args {
     bool paintDemo = false;
     bool logInput = false;
     bool noUI = false;
+    bool noCjkFont = false;
     bool vsync = true;
     i32 adapter = -1;
+    i32 uiScroll = -1;         // >=0: force the panel scroll offset (screenshot aid)
     f32 dist = 0;
     f32 projScale = 1.0f;
     f32 yaw = 0, pitch = 0;
     bool haveYaw = false, havePitch = false;
 };
 
-static bool parse_args(int argc, char** argv, Args* a) {
-    for (int i = 1; i < argc; i++) {
+// The CRT hands main() argv in the system ANSI code page. On a GBK Windows a Chinese
+// "--export D:\涂装导出" is therefore NOT the UTF-8 the app uses as its text currency:
+// file I/O still works (ts_to_wide falls back to the ACP for invalid UTF-8), but the
+// panel decodes UTF-8 and prints '??' for every byte. Rebuilding argv from
+// GetCommandLineW() makes the whole process speak UTF-8, which is what the rest of
+// this file assumes.
+static int argv_to_utf8(int argc, char** argv, char*** out) {
+    int n = 0;
+    LPWSTR* wargv = CommandLineToArgvW(GetCommandLineW(), &n);
+    if (!wargv || n <= 0) { *out = argv; return argc; }
+    char** a = (char**)malloc(sizeof(char*) * (size_t)(n + 1));
+    if (!a) { LocalFree(wargv); *out = argv; return argc; }
+    for (int i = 0; i < n; i++) {
+        int need = WideCharToMultiByte(CP_UTF8, 0, wargv[i], -1, 0, 0, 0, 0);
+        a[i] = (char*)malloc((size_t)(need > 0 ? need : 1));
+        if (!a[i]) { a[i] = (char*)""; continue; }
+        if (need > 0) WideCharToMultiByte(CP_UTF8, 0, wargv[i], -1, a[i], need, 0, 0);
+        else a[i][0] = 0;
+    }
+    a[n] = 0;
+    LocalFree(wargv);
+    *out = a;
+    return n;
+}
+
+static bool parse_args(int argc, char** argv, Args* a) {    for (int i = 1; i < argc; i++) {
         const char* s = argv[i];
         auto need = [&](const char* name) -> const char* {
             if (i + 1 >= argc) { fprintf(stderr, "missing value for %s\n", name); return 0; }
@@ -88,6 +125,8 @@ static bool parse_args(int argc, char** argv, Args* a) {
         else if (!strcmp(s, "--fmt")) { a->fmt = need(s); }
         else if (!strcmp(s, "--vehicle")) { a->vehicle = need(s); }
         else if (!strcmp(s, "--template")) { a->tmpl = need(s); }
+        else if (!strcmp(s, "--lang")) { a->lang = need(s); }
+        else if (!strcmp(s, "--no-cjk-font")) { a->noCjkFont = true; }
         else if (!strcmp(s, "--log-input")) { a->logInput = true; }
         else if (!strcmp(s, "--paint-demo")) { a->paintDemo = true; a->headless = true; }
         else if (!strcmp(s, "--selftest")) { a->selftest = true; a->headless = true; }
@@ -95,6 +134,7 @@ static bool parse_args(int argc, char** argv, Args* a) {
         else if (!strcmp(s, "--height")) { a->height = (u32)atoi(need(s)); }
         else if (!strcmp(s, "--frames")) { a->frames = (u32)atoi(need(s)); }
         else if (!strcmp(s, "--adapter")) { a->adapter = atoi(need(s)); }
+        else if (!strcmp(s, "--ui-scroll")) { a->uiScroll = atoi(need(s)); }
         else if (!strcmp(s, "--dist")) { a->dist = (f32)atof(need(s)); }
         else if (!strcmp(s, "--proj-scale")) { a->projScale = (f32)atof(need(s)); }
         else if (!strcmp(s, "--yaw")) { a->yaw = (f32)atof(need(s)); a->haveYaw = true; }
@@ -175,6 +215,7 @@ struct AppState {
     int lastExportOk = -1;
     u32 exportedFiles = 0;
     u32 panelScrollY = 0;      // observed each frame so wheel routing is testable
+    int uiScroll = -1;         // >=0 forces the panel scroll offset (diagnostic screenshots)
     HWND hwnd = 0;             // owner for the file dialog (0 in headless)
     char modelPath[512] = "";  // currently loaded model (title bar + panel)
     char pendingModel[512] = "";// set by the UI button, consumed by the frame loop
@@ -182,12 +223,35 @@ struct AppState {
                                // a failed swap keeps the old model on purpose, and a
                                // run.bat-launched window has no console -- without this
                                // line "nothing happened" is literally what the user sees.
+    char note[512] = "";       // the most recent thing the panel must say about an action
+                               // that otherwise looked like nothing: a refused language
+                               // switch, ...
+    u32 renameCount = 0;       // game-name foldings from the last export, one row each:
+    char renames[4][128] = {}; // a single long line would be clipped by the panel width
+    bool textFocus = false;    // a text field owns the keyboard this frame
+    bool textDefocus = false;  // ESC was pressed while typing: drop focus after nk_begin
+    bool langPending = false;  // the language button was pressed; applied after nk_end
 };
 
 // Runs the export: read every composited target, write it in the chosen format under
 // the names the .blk expects, emit the .blk, then validate against the official rules.
-static int run_export(Painter* pn, TsTemplate* tmpl, AppState* st, const char* fmt, Arena* scratch) {
+// `outReport` (optional) receives the validation result: the file names in the .blk are
+// rewritten to the chosen format on a local copy, so a caller that validated the folder
+// itself with the original template would compare .tga expectations against .dds files.
+static int run_export(Painter* pn, TsTemplate* tmpl, AppState* st, const char* fmt, Arena* scratch,
+                      TsReport* outReport = 0) {
     if (!tmpl->loaded || tmpl->ruleCount == 0) { ts_log(TS_LOG_ERROR, "export: no template rules"); return 1; }
+
+    // A folded name is the difference between "the game cannot load this" and a
+    // working skin, and it changes what the user typed -- so it has to be said out
+    // loud in the panel, not only in a log file nobody opens. Recorded here rather
+    // than in the button handler so the headless --export path reports it too.
+    st->renameCount = 0;
+    for (u32 i = 0; i < tmpl->renameCount && st->renameCount < 4; i++) {
+        snprintf(st->renames[st->renameCount], sizeof(st->renames[0]), "%s", tmpl->renames[i]);
+        st->renameCount++;
+        ts_log(TS_LOG_WARN, "renamed for the game: %s", tmpl->renames[i]);
+    }
     ensure_dir(st->exportDir);
 
     // The .blk must name the files we actually write, so the extension follows the
@@ -210,6 +274,12 @@ static int run_export(Painter* pn, TsTemplate* tmpl, AppState* st, const char* f
             const char* name = pn->mesh->targets[pn->tp[k].target].mtlName;
             if (name[0] && strstr(ru.from, name)) { tp = &pn->tp[k]; break; }
         }
+        // A synthesised template has exactly one rule per paintable target, in target
+        // order. Once a name was folded to a game-safe one (a Chinese material name
+        // always is), the substring match above cannot work any more -- falling back to
+        // the index keeps the right texture in the right file instead of exporting
+        // target 0 into every name.
+        if (!tp && tmpl->synthesized && i < pn->tpCount) tp = &pn->tp[i];
         if (!tp && pn->tpCount) tp = &pn->tp[i < pn->tpCount ? i : 0];
         if (!tp) continue;
 
@@ -227,6 +297,7 @@ static int run_export(Painter* pn, TsTemplate* tmpl, AppState* st, const char* f
 
     TsReport rep;
     wt_validate(&rep, st->exportDir, &out, false);
+    if (outReport) *outReport = rep;
     st->lastExportOk = (rep.worst == TS_V_ERROR) ? 0 : 1;
     st->exportedFiles = written;
     for (u32 i = 0; i < rep.count; i++)
@@ -284,11 +355,32 @@ static bool swap_model(Gfx* gfx, MeshDB* mesh, View* view, Painter* pn, Camera* 
 
 // ---------------------------------------------------------------------------
 
+// The UI language is only as good as the font atlas. A codepoint with no glyph in
+// nuklear is an invisible blank -- not a box, not an error -- so offering Chinese
+// labels the atlas cannot draw would produce a panel that looks broken. This is the
+// single place where the backend's answer (n->cjk) and the user's wish (tsLang) are
+// reconciled, and it says out loud why Chinese was refused.
+static void apply_ui_language(NkD3D11* nk, AppState* st) {
+    tsCjkAvailable = (nk && nk->cjk) ? 1 : 0;
+    if (tsLang == TS_LANG_ZH && !tsCjkAvailable) {
+        tsLang = TS_LANG_EN;
+        snprintf(st->note, sizeof(st->note), "%s", TS(NO_CJK_FONT));
+        ts_log(TS_LOG_WARN, "Chinese UI requested, but no CJK face was baked into the atlas: staying in English");
+    }
+}
+
+// ---------------------------------------------------------------------------
+
 static void build_ui(NkD3D11* n, Painter* pn, TsTemplate* tmpl, AppState* st,
                      const char* modelPath, const MeshDB* m, f64 fps, u32 w, u32 h) {
     struct nk_context* c = n->ctx;
     f32 scale = n->uiScale > 0.5f ? n->uiScale : 1.0f;
-    if (!nk_begin(c, "ThunderSkin", nk_rect(12, 12, 372 * scale, 700 * scale),
+    // The panel is 700 px tall by design, but never taller than the viewport: on a
+    // short window the export section fell off the bottom edge and no amount of
+    // scrolling could reach it, because the scroll range is measured against the
+    // window's own height.
+    f32 panelH = NK_MIN(700.0f * scale, (f32)h - 24.0f);
+    if (!nk_begin(c, "ThunderSkin", nk_rect(12, 12, 372 * scale, panelH),
                   NK_WINDOW_BORDER | NK_WINDOW_MOVABLE | NK_WINDOW_TITLE)) return;
 
     // Record where the panel actually is (it is movable), so the input layer can refuse
@@ -301,7 +393,18 @@ static void build_ui(NkD3D11* n, Painter* pn, TsTemplate* tmpl, AppState* st,
         nk_uint sx = 0, sy = 0;
         nk_window_get_scroll(c, &sx, &sy);
         st->panelScrollY = (u32)sy;
+        // Diagnostic knob (--ui-scroll <px>): lets a headless screenshot show the part
+        // of the panel that is scrolled out of view, which is how the export section got
+        // verified without a human clicking. Same role --proj-scale plays for the camera.
+        if (st->uiScroll >= 0) nk_window_set_scroll(c, 0, (nk_uint)st->uiScroll);
     }
+
+    // ESC inside a text field means "done typing" (see WndProc): the field is dropped
+    // here because nk_edit_unfocus() acts on the window being built, which only exists
+    // between nk_begin and nk_end.
+    if (st->textDefocus) { nkd3d_unfocus_text(n); st->textDefocus = false; }
+    st->textFocus = false;
+    auto noteFocus = [&]() { if (nkd3d_text_focused(n)) st->textFocus = true; };
 
     char line[256];
     nk_layout_row_dynamic(c, (f32)20 * scale, 1);
@@ -310,47 +413,58 @@ static void build_ui(NkD3D11* n, Painter* pn, TsTemplate* tmpl, AppState* st,
     // deferred to the frame loop via st->pendingModel -- never tear down the painter
     // while nuklear still holds references into it, and never mid-stroke.
     nk_layout_row_dynamic(c, (f32)24 * scale, 1);
-    if (nk_button_label(c, "load model (.glb/.gltf/.obj)...")) {
+    if (nk_button_label(c, TS(LOAD_MODEL))) {
         char p[512] = "";
-        if (win_pick_file_model(st->hwnd, p, sizeof(p)))
+        if (win_pick_file_model(st->hwnd, p, sizeof(p), TS(DLG_MODEL_TITLE),
+                                TS(DLG_MODEL_FILTER), TS(DLG_ALL_FILTER)))
             snprintf(st->pendingModel, sizeof(st->pendingModel), "%s", p);
     }
+    // Language switch. Offered in the *other* language's words ("切换为 English" while
+    // Chinese is active) so the button is always understandable, and it is applied
+    // after nk_end so no widget is ever built with a table that changed underneath it.
+    nk_layout_row_dynamic(c, (f32)24 * scale, 1);
+    if (nk_button_label(c, TS(LANG_SWITCH))) st->langPending = true;
     if (st->lastLoadMsg[0]) {
         nk_layout_row_dynamic(c, (f32)18 * scale, 1);
         nk_label(c, st->lastLoadMsg, NK_TEXT_LEFT);
     }
-    snprintf(line, sizeof(line), "%u tris paintable / %u untextured / %u targets",
+    if (st->note[0]) {
+        nk_layout_row_dynamic(c, (f32)18 * scale, 1);
+        nk_label(c, st->note, NK_TEXT_LEFT);
+    }
+    snprintf(line, sizeof(line), TS(TRI_STAT),
              m->triTotal, m->flatTris, pn->tpCount);
     nk_label(c, line, NK_TEXT_LEFT);
-    snprintf(line, sizeof(line), "%.0f fps   %ux%u   strokes %llu", fps, w, h,
+    snprintf(line, sizeof(line), TS(PERF_STAT), fps, w, h,
              (unsigned long long)pn->strokesApplied);
     nk_label(c, line, NK_TEXT_LEFT);
-    snprintf(line, sizeof(line), "template: %s", tmpl->loaded ? tmpl->note : "none (synthesise on export)");
+    snprintf(line, sizeof(line), TS(TEMPLATE),
+             tmpl->loaded ? tmpl->note : TS(TEMPLATE_NONE));
     nk_label(c, line, NK_TEXT_LEFT);
 
     nk_layout_row_dynamic(c, (f32)6 * scale, 1); nk_spacing(c, 1);
 
     // ---- brush
     nk_layout_row_dynamic(c, (f32)22 * scale, 1);
-    nk_label(c, "BRUSH  (left-drag on the model)", NK_TEXT_LEFT);
+    nk_label(c, TS(SEC_BRUSH), NK_TEXT_LEFT);
     nk_layout_row_dynamic(c, (f32)20 * scale, 2);
-    nk_label(c, "radius", NK_TEXT_LEFT);
+    nk_label(c, TS(RADIUS), NK_TEXT_LEFT);
     nk_labelf(c, NK_TEXT_LEFT, "%.3f", st->brushRadius);
     nk_layout_row_dynamic(c, (f32)18 * scale, 1);
     nk_slider_float(c, 0.01f, &st->brushRadius, 2.0f, 0.01f);
     nk_layout_row_dynamic(c, (f32)20 * scale, 2);
-    nk_label(c, "hardness", NK_TEXT_LEFT);
+    nk_label(c, TS(HARDNESS), NK_TEXT_LEFT);
     nk_labelf(c, NK_TEXT_LEFT, "%.2f", st->brushHardness);
     nk_layout_row_dynamic(c, (f32)18 * scale, 1);
     nk_slider_float(c, 0.0f, &st->brushHardness, 1.0f, 0.01f);
     nk_layout_row_dynamic(c, (f32)20 * scale, 2);
-    nk_label(c, "opacity", NK_TEXT_LEFT);
+    nk_label(c, TS(OPACITY), NK_TEXT_LEFT);
     nk_labelf(c, NK_TEXT_LEFT, "%.2f", st->brushOpacity);
     nk_layout_row_dynamic(c, (f32)18 * scale, 1);
     nk_slider_float(c, 0.05f, &st->brushOpacity, 1.0f, 0.01f);
 
     nk_layout_row_dynamic(c, (f32)20 * scale, 1);
-    nk_label(c, "colour", NK_TEXT_LEFT);
+    nk_label(c, TS(COLOUR), NK_TEXT_LEFT);
     nk_layout_row_dynamic(c, (f32)24 * scale, 1);
     struct nk_colorf col;
     col.r = st->brushColor[0]; col.g = st->brushColor[1]; col.b = st->brushColor[2]; col.a = 1.0f;
@@ -361,23 +475,23 @@ static void build_ui(NkD3D11* n, Painter* pn, TsTemplate* tmpl, AppState* st,
     // One widget per row: nuklear gives the second widget in a single-column row no
     // space at all, which is why these were invisible before.
     nk_layout_row_dynamic(c, (f32)22 * scale, 1);
-    if (nk_option_label(c, "paint COLOUR (RGB)", st->maskMode == 0)) st->maskMode = 0;
+    if (nk_option_label(c, TS(MODE_COLOUR), st->maskMode == 0)) st->maskMode = 0;
     nk_layout_row_dynamic(c, (f32)22 * scale, 1);
-    if (nk_option_label(c, "paint MASK (camo overlay alpha)", st->maskMode == 1)) st->maskMode = 1;
+    if (nk_option_label(c, TS(MODE_MASK), st->maskMode == 1)) st->maskMode = 1;
 
     // ---- targets
     nk_layout_row_dynamic(c, (f32)6 * scale, 1); nk_spacing(c, 1);
     // The checkbox had no row of its own and inherited the 6px spacing row above it, so
     // its label was clipped and the first button overlapped it (seen in a screenshot).
     nk_layout_row_dynamic(c, (f32)24 * scale, 1);
-    nk_checkbox_label(c, "show paint targets", &st->showTargets);
+    nk_checkbox_label(c, TS(SHOW_TARGETS), &st->showTargets);
     if (st->showTargets) {
         for (u32 k = 0; k < pn->tpCount; k++) {
             nk_layout_row_dynamic(c, (f32)22 * scale, 1);
             const TargetInfo* ti = &m->targets[pn->tp[k].target];
             // Do not print a prims-per-target field: that number is not tracked here, and
             // a hardcoded 0 reads as a real measurement.
-            snprintf(line, sizeof(line), "%s target %u   %ux%u   %u tris",
+            snprintf(line, sizeof(line), TS(TARGET_ROW),
                      (i32)k == pn->activeTarget ? ">" : " ", pn->tp[k].target, ti->res, ti->h,
                      ti->triCount);
             if (nk_button_label(c, line)) { painter_set_active_target(pn, pn->tp[k].target); st->activeTarget = (int)k; }
@@ -387,37 +501,37 @@ static void build_ui(NkD3D11* n, Painter* pn, TsTemplate* tmpl, AppState* st,
     // ---- camouflage
     nk_layout_row_dynamic(c, (f32)6 * scale, 1); nk_spacing(c, 1);
     nk_layout_row_dynamic(c, (f32)22 * scale, 1);
-    nk_label(c, "CAMOUFLAGE (world-space noise blocks)", NK_TEXT_LEFT);
+    nk_label(c, TS(SEC_CAMO), NK_TEXT_LEFT);
     i32 at = pn->activeTarget >= 0 ? pn->tp[pn->activeTarget].target : 0;
     CamoParams& cp = pn->camo[at];
 
     nk_layout_row_dynamic(c, (f32)22 * scale, 1);
     int vis = cp.visible ? 1 : 0;
-    nk_checkbox_label(c, "enabled", &vis);
+    nk_checkbox_label(c, TS(ENABLED), &vis);
     if (vis != (cp.visible ? 1 : 0)) { cp.visible = vis != 0; painter_regen_camo(pn, (u32)at); }
 
     // One slider per row. Regeneration is driven only by an actual change: calling
     // painter_regen_camo unconditionally re-rendered a 2048^2 atlas every frame.
     bool camoDirty = false;
     nk_layout_row_dynamic(c, (f32)20 * scale, 2);
-    nk_label(c, "scale", NK_TEXT_LEFT);
+    nk_label(c, TS(CAMO_SCALE), NK_TEXT_LEFT);
     nk_labelf(c, NK_TEXT_LEFT, "%.2f", cp.scale);
     nk_layout_row_dynamic(c, (f32)18 * scale, 1);
     { float v = cp.scale; if (nk_slider_float(c, 0.2f, &v, 8.0f, 0.05f)) { cp.scale = v; camoDirty = true; } }
     nk_layout_row_dynamic(c, (f32)20 * scale, 2);
-    nk_label(c, "feather", NK_TEXT_LEFT);
+    nk_label(c, TS(CAMO_FEATHER), NK_TEXT_LEFT);
     nk_labelf(c, NK_TEXT_LEFT, "%.2f", cp.feather);
     nk_layout_row_dynamic(c, (f32)18 * scale, 1);
     { float v = cp.feather; if (nk_slider_float(c, 0.0f, &v, 0.6f, 0.01f)) { cp.feather = v; camoDirty = true; } }
     nk_layout_row_dynamic(c, (f32)20 * scale, 2);
-    nk_label(c, "seed", NK_TEXT_LEFT);
+    nk_label(c, TS(CAMO_SEED), NK_TEXT_LEFT);
     nk_labelf(c, NK_TEXT_LEFT, "%.1f", cp.seed);
     nk_layout_row_dynamic(c, (f32)18 * scale, 1);
     { float v = cp.seed; if (nk_slider_float(c, 0.0f, &v, 50.0f, 0.1f)) { cp.seed = v; camoDirty = true; } }
 
     for (int i = 0; i < cp.colorCount; i++) {
         nk_layout_row_dynamic(c, (f32)20 * scale, 1);
-        snprintf(line, sizeof(line), "camo colour %d", i + 1);
+        snprintf(line, sizeof(line), TS(CAMO_COLOUR), i + 1);
         nk_label(c, line, NK_TEXT_LEFT);
         nk_layout_row_dynamic(c, (f32)26 * scale, 1);
         struct nk_colorf cc;
@@ -434,13 +548,13 @@ static void build_ui(NkD3D11* n, Painter* pn, TsTemplate* tmpl, AppState* st,
     // ---- decals
     nk_layout_row_dynamic(c, (f32)6 * scale, 1); nk_spacing(c, 1);
     nk_layout_row_dynamic(c, (f32)22 * scale, 1);
-    nk_label(c, "DECALS (click the model to place)", NK_TEXT_LEFT);
+    nk_label(c, TS(SEC_DECAL), NK_TEXT_LEFT);
     nk_layout_row_dynamic(c, (f32)20 * scale, 1);
-    snprintf(line, sizeof(line), "shape: %s", painter_shape_name(st->decalShape));
+    snprintf(line, sizeof(line), TS(DECAL_SHAPE), ts_shape_name(st->decalShape));
     if (nk_combo_begin_label(c, line, nk_vec2(320 * scale, 170 * scale))) {
         nk_layout_row_dynamic(c, (f32)20 * scale, 1);
-        for (int s = 0; s < 8; s++) {
-            char nm[32]; snprintf(nm, sizeof(nm), "%s", painter_shape_name(s));
+        for (int s = 0; s < TS_SHAPE_COUNT; s++) {
+            char nm[48]; snprintf(nm, sizeof(nm), "%s", ts_shape_name(s));
             if (nk_button_label(c, nm)) st->decalShape = s;
         }
         nk_combo_end(c);
@@ -448,14 +562,14 @@ static void build_ui(NkD3D11* n, Painter* pn, TsTemplate* tmpl, AppState* st,
     nk_layout_row_dynamic(c, (f32)20 * scale, 3);
     u32 placed = 0;
     for (u32 i = 0; i < pn->decalCount; i++) if (pn->decals[i].used) placed++;
-    snprintf(line, sizeof(line), "placed: %u", placed);
+    snprintf(line, sizeof(line), TS(DECAL_PLACED), placed);
     nk_label(c, line, NK_TEXT_LEFT);
-    if (nk_button_label(c, "place at last hit")) {
+    if (nk_button_label(c, TS(DECAL_PLACE))) {
         Hit h; ZeroMemory(&h, sizeof(h));
         if (pn->lastTriValid) { h.tri = pn->lastTri; h.world = pn->lastWorld; h.target = pn->tp[pn->activeTarget].target; }
         if (h.target >= 0) painter_add_decal(pn, (u32)h.target, st->decalShape, h);
     }
-    if (nk_button_label(c, "delete last")) {
+    if (nk_button_label(c, TS(DECAL_DELETE))) {
         for (i32 i = (i32)pn->decalCount - 1; i >= 0; i--)
             if (pn->decals[i].used) { painter_delete_decal(pn, i); break; }
     }
@@ -463,41 +577,61 @@ static void build_ui(NkD3D11* n, Painter* pn, TsTemplate* tmpl, AppState* st,
     // ---- export
     nk_layout_row_dynamic(c, (f32)6 * scale, 1); nk_spacing(c, 1);
     nk_layout_row_dynamic(c, (f32)22 * scale, 1);
-    nk_label(c, "EXPORT (UserSkins folder)", NK_TEXT_LEFT);
+    nk_label(c, TS(SEC_EXPORT), NK_TEXT_LEFT);
+    // Every field gets a label row of its own. Four bare edit boxes in a row are not
+    // self-describing, and a Chinese user pasting a path into the wrong one exports a
+    // skin nobody can find.
+    nk_layout_row_dynamic(c, (f32)18 * scale, 1);
+    nk_label(c, TS(EXPORT_DIR), NK_TEXT_LEFT);
     nk_layout_row_dynamic(c, (f32)20 * scale, 1);
     nk_edit_string_zero_terminated(c, NK_EDIT_FIELD, st->exportDir, sizeof(st->exportDir), nk_filter_default);
-    nk_layout_row_dynamic(c, (f32)20 * scale, 2);
-    nk_label(c, "format", NK_TEXT_LEFT);
-    nk_label(c, "vehicle id (.blk name)", NK_TEXT_LEFT);
-    nk_layout_row_dynamic(c, (f32)20 * scale, 2);
-    nk_edit_string_zero_terminated(c, NK_EDIT_FIELD, st->fmt, sizeof(st->fmt), nk_filter_default);
-    nk_edit_string_zero_terminated(c, NK_EDIT_FIELD, st->vehicle, sizeof(st->vehicle), nk_filter_default);
+    noteFocus();
+    nk_layout_row_dynamic(c, (f32)18 * scale, 1);
+    nk_label(c, TS(TMPL_DIR), NK_TEXT_LEFT);
     nk_layout_row_dynamic(c, (f32)20 * scale, 1);
     nk_edit_string_zero_terminated(c, NK_EDIT_FIELD, st->tmplDir, sizeof(st->tmplDir), nk_filter_default);
+    noteFocus();
+    nk_layout_row_dynamic(c, (f32)20 * scale, 2);
+    nk_label(c, TS(EXPORT_FORMAT), NK_TEXT_LEFT);
+    nk_label(c, TS(VEHICLE_ID), NK_TEXT_LEFT);
+    nk_layout_row_dynamic(c, (f32)20 * scale, 2);
+    nk_edit_string_zero_terminated(c, NK_EDIT_FIELD, st->fmt, sizeof(st->fmt), nk_filter_default);
+    noteFocus();
+    nk_edit_string_zero_terminated(c, NK_EDIT_FIELD, st->vehicle, sizeof(st->vehicle), nk_filter_default);
+    noteFocus();
     nk_layout_row_dynamic(c, (f32)22 * scale, 2);
-    if (nk_button_label(c, "load template .blk")) {
+    if (nk_button_label(c, TS(LOAD_TEMPLATE))) {
         if (st->tmplDir[0]) wt_template_load(tmpl, st->tmplDir);
     }
-    if (nk_button_label(c, "EXPORT + validate")) {
+    if (nk_button_label(c, TS(DO_EXPORT))) {
         if (!tmpl->loaded) {
             const char* names[TS_MAX_TARGETS]; u32 nn = 0;
             for (u32 k = 0; k < m->targetCount && k < TS_MAX_TARGETS; k++)
                 if (m->targets[k].triCount) names[nn++] = m->targets[k].mtlName;
             const char* vid = st->vehicle[0] ? st->vehicle : "skin";
             wt_template_synthesize(tmpl, vid, names, nn);
+        } else if (st->vehicle[0]) {
+            wt_set_vehicle_id(tmpl, st->vehicle);
         }
-        if (st->vehicle[0]) snprintf(tmpl->vehicleId, sizeof(tmpl->vehicleId), "%s", st->vehicle);
         run_export(pn, tmpl, st, st->fmt, &pn->scratch);
     }
     if (st->lastExportOk >= 0) {
         nk_layout_row_dynamic(c, (f32)18 * scale, 1);
-        snprintf(line, sizeof(line), "%s: %u texture(s) written to %s",
-                 st->lastExportOk ? "OK" : "FAILED", st->exportedFiles, st->exportDir);
-        nk_label(c, line, st->lastExportOk ? NK_TEXT_LEFT : NK_TEXT_LEFT);
+        snprintf(line, sizeof(line), TS(EXPORT_RESULT),
+                 st->lastExportOk ? TS(V_OK) : TS(V_FAILED), st->exportedFiles, st->exportDir);
+        nk_label(c, line, NK_TEXT_LEFT);
+    }
+    if (st->renameCount) {
+        nk_layout_row_dynamic(c, (f32)18 * scale, 1);
+        nk_label(c, TS(RENAMED), NK_TEXT_LEFT);
+        for (u32 i = 0; i < st->renameCount; i++) {
+            nk_layout_row_dynamic(c, (f32)18 * scale, 1);
+            nk_label(c, st->renames[i], NK_TEXT_LEFT);
+        }
     }
     nk_layout_row_dynamic(c, (f32)18 * scale, 1);
-    nk_label(c, "LEFT drag paints / RIGHT drag orbits / wheel zoom", NK_TEXT_LEFT);
-    nk_label(c, "Ctrl+Z undo / ESC quit", NK_TEXT_LEFT);
+    nk_label(c, TS(HINT_MOUSE), NK_TEXT_LEFT);
+    nk_label(c, TS(HINT_KEYS), NK_TEXT_LEFT);
     nk_end(c);
 }
 
@@ -507,8 +641,23 @@ int main(int argc, char** argv) {
     // Line-buffer stdout even when redirected to a file, so an external test can read
     // decisions while the app is still running instead of only after it exits.
     setvbuf(stdout, NULL, _IOLBF, 0);
+    // UTF-8 console output: otherwise a Chinese label or path printed to a console
+    // goes through the OEM code page and arrives as mojibake. thunderskin.log is
+    // UTF-8 bytes either way.
+    SetConsoleOutputCP(CP_UTF8);
+    // The log file is UTF-8 (the app's text currency). Windows Notepad reads UTF-8
+    // fine; an ANSI-only editor would need a BOM, which would then have to be
+    // stripped on every append, so the bytes stay plain.
+    ts_lang_detect();
+    char** argvU = argv;
+    int argcU = argv_to_utf8(argc, argv, &argvU);
     Args a;
-    if (!parse_args(argc, argv, &a)) return 1;
+    if (!parse_args(argcU, argvU, &a)) return 1;
+    if (a.lang) {
+        if (!strcmp(a.lang, "zh") || !strcmp(a.lang, "zh-CN") || !strcmp(a.lang, "zh-Hans")) tsLang = TS_LANG_ZH;
+        else if (!strcmp(a.lang, "en")) tsLang = TS_LANG_EN;
+        else { fprintf(stderr, "unknown --lang '%s' (expected zh or en)\n", a.lang); return 1; }
+    }
 
     Gfx gfx;
     if (!gfx_create(&gfx, false, a.adapter)) return 2;
@@ -538,6 +687,7 @@ int main(int argc, char** argv) {
     if (a.tmpl) wt_template_load(&tmpl, a.tmpl);
 
     AppState st;
+    st.uiScroll = a.uiScroll;
     snprintf(st.modelPath, sizeof(st.modelPath), "%s", a.load);
     snprintf(st.exportDir, sizeof(st.exportDir), "%s", a.exportDir ? a.exportDir : "out/skin");
     snprintf(st.fmt, sizeof(st.fmt), "%s", a.fmt);
@@ -717,6 +867,112 @@ int main(int argc, char** argv) {
             if (!stillOk) fails++;
         }
 
+        // ---- UI text: the font atlas and the encodings the panel runs on. Both
+        // failure modes are silent -- a codepoint with no glyph draws nothing, and a
+        // badly packed CJK atlas answers with the NEIGHBOURING glyph, which looks
+        // perfectly fine until someone reads the panel. So: measure, don't eyeball.
+        {
+            NkD3D11 nk2;
+            bool uiOk = nkd3d_init(&nk2, &gfx, 15.0f, true);
+            ts_log(uiOk ? TS_LOG_INFO : TS_LOG_ERROR, "ui: nkd3d_init %s", uiOk ? "ok" : "FAILED");
+            if (!uiOk) fails++;
+            if (uiOk) {
+                u32 cps[512];
+                int count = ts_locale_codepoints(cps, (int)(sizeof(cps) / sizeof(cps[0])));
+                int misaligned = 0, missing = 0;
+                for (int i = 0; i < count; i++) {
+                    const struct nk_font_glyph* g = nk_font_find_glyph(nk2.font, cps[i]);
+                    if (!g || g == nk2.font->fallback) missing++;
+                    else if (g->codepoint != cps[i]) misaligned++;
+                }
+                ts_log(misaligned == 0 ? TS_LOG_INFO : TS_LOG_ERROR,
+                       "ui cjk: atlas %dx%d R8, %u glyphs, face '%s', %d locale codepoints: %d misaligned, %d missing",
+                       nk2.atlasW, nk2.atlasH, nk2.glyphCount, nk2.cjkFace[0] ? nk2.cjkFace : "(none)",
+                       count, misaligned, missing);
+                if (misaligned) fails++;
+                if (!nk2.cjk || missing)
+                    ts_log(TS_LOG_WARN, "ui cjk: Chinese labels unavailable on this machine (%s)",
+                           nk2.cjk ? "some codepoints have no glyph" : "no CJK face found");
+                nkd3d_destroy(&nk2);
+            }
+
+            // UTF-8 <-> UTF-16 round trip, including a codepoint that needs a
+            // surrogate pair: this is the path every user-typed path and every
+            // clipboard string goes through.
+            {
+                const char* src = "涂装导出\U000204B7";      // CJK + an ext-B ideograph
+                wchar_t wbuf[64]; char back[128];
+                int wn = ts_to_wide(src, wbuf, 64);
+                int bn = ts_from_wide(wbuf, back, 128);
+                u32 cp = 0; int adv = 0; const char* p = back;
+                int seen = 0;
+                while (*p) { adv = ts_utf8_next(p, &cp); if (adv <= 0) break; p += adv; seen++; }
+                bool ok = wn > 0 && bn > 0 && !strcmp(src, back) && seen == 5;
+                ts_log(ok ? TS_LOG_INFO : TS_LOG_ERROR,
+                       "utf round trip: %d UTF-16 units, %d UTF-8 bytes, %d codepoints decoded",
+                       wn - 1, bn - 1, seen);
+                if (!ok) fails++;
+            }
+        }
+
+        // ---- Chinese export folder + game-name folding. The validator enumerates the
+        // folder it is checking, and the A-family FindFirstFile finds NOTHING on a CJK
+        // path -- which reads as "no .blk in the output folder" at best and as a clean
+        // run at worst. Separately: a Chinese material name cannot be a legal WT file
+        // name, so the synthesiser must fold it and say so.
+        {
+            TsTemplate t3; ZeroMemory(&t3, sizeof(t3));
+            const char* cjkNames[3] = { "车身_迷彩", "body_涂装", "body_迷彩" };
+            wt_template_synthesize(&t3, "V-12D_中文", cjkNames, 3);
+            auto legal = [](const char* s) {
+                for (const unsigned char* p = (const unsigned char*)s; *p; p++) {
+                    char c = (char)*p;
+                    if (!((c >= 'a' && c <= 'z') || (c >= '0' && c <= '9') || c == '_' || c == '.'))
+                        return false;
+                }
+                return true;
+            };
+            bool allLegal = legal(t3.vehicleId);
+            for (u32 i = 0; i < t3.ruleCount; i++) {
+                allLegal = allLegal && legal(t3.rules[i].to);
+                for (u32 k = 0; k < i; k++)
+                    if (!strcmp(t3.rules[k].to, t3.rules[i].to)) { allLegal = false; }   // collision
+            }
+            ts_log(allLegal && t3.renameCount >= 3 ? TS_LOG_INFO : TS_LOG_ERROR,
+                   "name folding: vehicle '%s', %u rename(s), rules [%s / %s / %s]",
+                   t3.vehicleId, t3.renameCount,
+                   t3.ruleCount > 0 ? t3.rules[0].to : "-",
+                   t3.ruleCount > 1 ? t3.rules[1].to : "-",
+                   t3.ruleCount > 2 ? t3.rules[2].to : "-");
+            if (!allLegal || t3.renameCount < 3) fails++;
+
+            char cjkDir[256];
+            snprintf(cjkDir, sizeof(cjkDir), "out/selftest_%s", "中文");
+            char savedDir[256]; snprintf(savedDir, sizeof(savedDir), "%s", st.exportDir);
+            snprintf(st.exportDir, sizeof(st.exportDir), "%s", cjkDir);
+            st.lastExportOk = -1;
+            TsReport rep2; ZeroMemory(&rep2, sizeof(rep2));
+            int rc = run_export(&pn, &t3, &st, "dds", &pn.scratch, &rep2);
+            bool blind = false;
+            for (u32 i = 0; i < rep2.count; i++) {
+                const char* m2 = rep2.issues[i].msg;
+                if (strstr(m2, "no .blk") || strstr(m2, "is missing from the folder") ||
+                    strstr(m2, "not referenced by the .blk")) blind = true;
+            }
+            // Every rule must have been seen by the scan: a folder the enumeration
+            // cannot read produces exactly the "nothing to complain about" result that
+            // would otherwise be reported as success.
+            bool allSeen = rc == 0 && !blind;
+            ts_log(allSeen ? TS_LOG_INFO : TS_LOG_ERROR,
+                   "cjk export folder: run_export rc=%d in '%s', validator reported %u issue(s)%s",
+                   rc, cjkDir, rep2.count, blind ? " -- the folder scan could not see its own output" : "");
+            for (u32 i = 0; i < rep2.count; i++)
+                ts_log(TS_LOG_INFO, "  validator[%u] [%s] %s", i,
+                       wt_severity_name(rep2.issues[i].severity), rep2.issues[i].msg);
+            if (!allSeen) fails++;
+            snprintf(st.exportDir, sizeof(st.exportDir), "%s", savedDir);
+        }
+
         // ---- format parity: the same model exported as .obj must import to the SAME
         // paint targets, triangle partition and bbox as the .glb. This is the regression
         // that catches UV-rule (-v vs 1-v) and run-splitting drift in the Wavefront
@@ -768,6 +1024,7 @@ int main(int argc, char** argv) {
 
     // ------------------------------------------------------------ headless
     if (a.headless) {
+        int exportRc = 0;
         if (a.exportDir) {
             if (!tmpl.loaded) {
                 const char* names[TS_MAX_TARGETS]; u32 nn = 0;
@@ -775,9 +1032,15 @@ int main(int argc, char** argv) {
                     if (mesh.targets[k].triCount) names[nn++] = mesh.targets[k].mtlName;
                 wt_template_synthesize(&tmpl, a.vehicle ? a.vehicle : "thunderskin", names, nn);
             }
-            int rc = run_export(&pn, &tmpl, &st, a.fmt, &pn.scratch);
-            view_destroy(&view); painter_destroy(&pn); mesh_free(&mesh); gfx_destroy(&gfx);
-            return rc;
+            exportRc = run_export(&pn, &tmpl, &st, a.fmt, &pn.scratch);
+            // --export on its own is a command-line job: no UI, no frames. Combined
+            // with --screenshot it becomes a picture of the panel *after* that export,
+            // which is how the rename notices and the Chinese export section got
+            // verified without asking a human to click through a window.
+            if (!a.shot) {
+                view_destroy(&view); painter_destroy(&pn); mesh_free(&mesh); gfx_destroy(&gfx);
+                return exportRc;
+            }
         }
         Texture off;
         if (!tex_create_fmt(&gfx, &off, a.width, a.height, DXGI_FORMAT_R8G8B8A8_UNORM, true, false)) {
@@ -785,7 +1048,8 @@ int main(int argc, char** argv) {
         }
         u8* px = (u8*)malloc((size_t)a.width * a.height * 4);
         NkD3D11 nk;
-        bool haveUI = a.noUI ? false : nkd3d_init(&nk, &gfx, uiFontPixelHeight(0));
+        bool haveUI = a.noUI ? false : nkd3d_init(&nk, &gfx, uiFontPixelHeight(0), !a.noCjkFont);
+        if (haveUI) { apply_ui_language(&nk, &st); st.uiScroll = a.uiScroll; }
 
         if (a.paintDemo) {
             // Stroke across the airframe through the real pipeline, so a screenshot is
@@ -852,12 +1116,14 @@ int main(int argc, char** argv) {
         if (haveUI) nkd3d_destroy(&nk);
         tex_destroy(&gfx, &off);
         view_destroy(&view); painter_destroy(&pn); mesh_free(&mesh); gfx_destroy(&gfx);
-        return 0;
+        return exportRc;
     }
 
     // ------------------------------------------------------------ windowed
     WinState win;
-    if (!win_create(&win, "ThunderSkin - War Thunder livery tool", a.width, a.height)) {
+    char wtitle[256];
+    snprintf(wtitle, sizeof(wtitle), "ThunderSkin - %s", TS(TITLE_SUFFIX));
+    if (!win_create(&win, wtitle, a.width, a.height)) {
         view_destroy(&view); painter_destroy(&pn); mesh_free(&mesh); gfx_destroy(&gfx); return 2;
     }
     SwapChain sc;
@@ -865,9 +1131,11 @@ int main(int argc, char** argv) {
         win_destroy(&win); view_destroy(&view); painter_destroy(&pn); mesh_free(&mesh); gfx_destroy(&gfx); return 2;
     }
     NkD3D11 nk;
-    bool haveUI = a.noUI ? false : nkd3d_init(&nk, &gfx, uiFontPixelHeight(win.hwnd));
+    bool haveUI = a.noUI ? false : nkd3d_init(&nk, &gfx, uiFontPixelHeight(win.hwnd), !a.noCjkFont);
     AppState app = st;
     app.hwnd = win.hwnd;   // the file dialog wants the real window as owner
+    app.uiScroll = a.uiScroll;   // AppState has no default member initialisers
+    if (haveUI) apply_ui_language(&nk, &app);
 
     LARGE_INTEGER freq, tLast, tNow;
     QueryPerformanceFrequency(&freq); QueryPerformanceCounter(&tLast);
@@ -875,9 +1143,14 @@ int main(int argc, char** argv) {
     char title[256];
     bool painting = false;
     bool uiDrag = false;     // a left-button gesture that began over the panel
+    bool hadTextFocus = false;
 
     while (win_poll(&win)) {
         if (win.resized) { swapchain_resize(&gfx, &sc, win.w, win.h); win.resized = false; }
+
+        // ESC in a text field means "done typing" (WndProc already refused to close the
+        // window for it); the focus has to be dropped inside the next nk_begin block.
+        if (win.escEdge && win.uiTextFocus) app.textDefocus = true;
 
         // The panel owns the cursor when it is under it: without this gate, scrolling over
         // the sidebar also zoomed the camera, and dragging a slider painted a stroke on the
@@ -912,7 +1185,10 @@ int main(int argc, char** argv) {
         pn.brush.maskMode = app.maskMode != 0;
         pn.lastTriValid = pn.lastTri < pn.triCount;
 
-        if (win.keyZ && (win.ctrl)) painter_undo(&pn);
+        // Ctrl+Z is undo for the canvas and, inside a text field, undo for the field.
+        // Doing both at once would eat a stroke every time someone fixed a typo.
+        if (win.keyZ && win.ctrl && !win.uiTextFocus) painter_undo(&pn);
+        if (win.keyY && win.ctrl && !win.uiTextFocus) painter_redo(&pn);
 
         if (win.lmb && !uiHolds) {
             Ray r;
@@ -930,9 +1206,34 @@ int main(int argc, char** argv) {
 
         view_render(&view, &cam, sc.rtv, sc.w, sc.h);
         if (haveUI) {
+            // --log-input and text: how many codepoints arrived this frame. When a
+            // user reports "typing Chinese does nothing", this is the line that says
+            // whether Windows delivered the characters at all (0 = the WM_CHAR/IME path
+            // is broken) or whether they arrived and something downstream dropped them.
+            if (a.logInput && (win.cpHead != win.cpTail)) {
+                u32 pend = (win.cpHead - win.cpTail) & (TS_CPS_CAP - 1);
+                u32 cp0 = win.cps[win.cpTail];
+                ts_log(TS_LOG_INFO, "text: %u codepoint(s) queued (U+%04X), focus=%d",
+                       (unsigned)pend, cp0, nkd3d_text_focused(&nk) ? 1 : 0);
+            }
             nkd3d_input(&nk, &win);
             build_ui(&nk, &pn, &tmpl, &app, app.modelPath, &mesh, fps, sc.w, sc.h);
             nkd3d_render(&nk, sc.rtv, sc.w, sc.h);
+
+            // The IME candidate window is placed where the user clicked to focus the
+            // field; nuklear does not expose a widget rect to the backend, and the click
+            // IS the caret. Recorded on the focus transition, not every frame, so the
+            // candidate list does not chase the mouse while it moves over the viewport.
+            if (app.textFocus && !hadTextFocus) { win.imeAnchorX = win.mx; win.imeAnchorY = win.my; }
+            hadTextFocus = app.textFocus;
+            win.uiTextFocus = app.textFocus;      // WndProc consults it for ESC / Ctrl+Z
+
+            if (app.langPending) {
+                app.langPending = false;
+                tsLang = (tsLang == TS_LANG_ZH) ? TS_LANG_EN : TS_LANG_ZH;
+                apply_ui_language(&nk, &app);
+                ts_log(TS_LOG_INFO, "UI language switched to %s", tsLang == TS_LANG_ZH ? "zh" : "en");
+            }
         }
         // Deferred model switch: build_ui only records the request. Doing the teardown
         // here keeps it out of the nuklear frame (pn/mesh are still referenced above).
@@ -947,9 +1248,9 @@ int main(int argc, char** argv) {
             snprintf(base, sizeof(base), "%s", sl ? sl + 1 : app.pendingModel);
             if (swap_model(&gfx, &mesh, &view, &pn, &cam, &app, a, app.pendingModel,
                            (f32)sc.w / (f32)(sc.h ? sc.h : 1)))
-                snprintf(app.lastLoadMsg, sizeof(app.lastLoadMsg), "loaded: %s", base);
+                snprintf(app.lastLoadMsg, sizeof(app.lastLoadMsg), TS(LOAD_OK), base);
             else
-                snprintf(app.lastLoadMsg, sizeof(app.lastLoadMsg), "FAILED to load %s -- old model kept (see thunderskin.log)", base);
+                snprintf(app.lastLoadMsg, sizeof(app.lastLoadMsg), TS(LOAD_FAIL), base);
             app.pendingModel[0] = 0;
         }
         swapchain_present(&gfx, &sc, a.vsync);
@@ -962,7 +1263,7 @@ int main(int argc, char** argv) {
         if ((++titleTick) % 30 == 0) {
             snprintf(title, sizeof(title), "ThunderSkin  -  %s  |  %.0f fps  |  %u tris  |  %u strokes",
                      app.modelPath, fps, mesh.triTotal, (unsigned)pn.strokesApplied);
-            SetWindowTextA(win.hwnd, title);
+            win_set_title(win.hwnd, title);      // W API: the path can be Chinese
         }
         win_end_frame(&win);
     }

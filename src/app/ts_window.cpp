@@ -1,7 +1,77 @@
 #include "ts_window.h"
 #include <commdlg.h>   // WIN32_LEAN_AND_MEAN strips it from windows.h
+#include <imm.h>       // IME context: candidate/composition window placement (-limm32)
 
 static WinState* g_win = 0;
+
+static void win_push_rune(WinState* w, u32 cp) {
+    u32 next = (w->cpHead + 1) & (TS_CPS_CAP - 1);
+    if (next == w->cpTail) return;          // queue full: drop the newest, never corrupt
+    w->cps[w->cpHead] = cp;
+    w->cpHead = next;
+}
+
+static u32 utf8_len_of(u32 cp) { return cp < 0x80u ? 1u : (cp < 0x800u ? 2u : (cp < 0x10000u ? 3u : 4u)); }
+
+static int utf8_encode(u32 cp, char* out) {
+    if (cp < 0x80u) { out[0] = (char)cp; return 1; }
+    if (cp < 0x800u) {
+        out[0] = (char)(0xC0u | (cp >> 6)); out[1] = (char)(0x80u | (cp & 0x3Fu)); return 2;
+    }
+    if (cp < 0x10000u) {
+        out[0] = (char)(0xE0u | (cp >> 12)); out[1] = (char)(0x80u | ((cp >> 6) & 0x3Fu));
+        out[2] = (char)(0x80u | (cp & 0x3Fu)); return 3;
+    }
+    out[0] = (char)(0xF0u | (cp >> 18)); out[1] = (char)(0x80u | ((cp >> 12) & 0x3Fu));
+    out[2] = (char)(0x80u | ((cp >> 6) & 0x3Fu)); out[3] = (char)(0x80u | (cp & 0x3Fu));
+    return 4;
+}
+
+int win_take_text_utf8(WinState* w, char* out, int capBytes) {
+    if (!out || capBytes <= 0) return 0;
+    out[0] = 0;
+    int used = 0;
+    while (w->cpTail != w->cpHead) {
+        u32 cp = w->cps[w->cpTail];
+        int len = (int)utf8_len_of(cp);
+        if (used + len >= capBytes) break;          // keep room for the NUL
+        utf8_encode(cp, out + used);
+        used += len;
+        w->cpTail = (w->cpTail + 1) & (TS_CPS_CAP - 1);
+    }
+    out[used] = 0;
+    if (w->cpTail == w->cpHead) { w->cpTail = w->cpHead = 0; }   // drained: rewind
+    return used;
+}
+
+// Where the IME should draw the in-progress pinyin and the candidate list. A native
+// Win32 app that does not own the composition string has to say where its caret is;
+// ThunderSkin's caret belongs to nuklear, which does not expose a widget's rect to the
+// backend, so the anchor is the point the user clicked to focus the field (recorded by
+// the app on the focus transition). Client coordinates, as ImmSetCompositionWindow wants.
+static void ime_place(HWND hwnd, WinState* w) {
+    if (!w) return;
+    HIMC himc = ImmGetContext(hwnd);
+    if (!himc) return;
+    POINT pt; pt.x = w->imeAnchorX; pt.y = w->imeAnchorY;
+    COMPOSITIONFORM cf;
+    ZeroMemory(&cf, sizeof(cf));
+    cf.dwStyle = CFS_POINT;
+    cf.ptCurrentPos = pt;
+    ImmSetCompositionWindow(himc, &cf);
+
+    CANDIDATEFORM cd;
+    ZeroMemory(&cd, sizeof(cd));
+    cd.dwIndex = 0;
+    cd.dwStyle = CFS_EXCLUDE;
+    cd.ptCurrentPos = pt;
+    cd.rcArea.left = pt.x - 4; cd.rcArea.top = pt.y - 20;
+    cd.rcArea.right = pt.x + 8; cd.rcArea.bottom = pt.y + 4;
+    ImmSetCandidateWindow(himc, &cd);
+    ImmReleaseContext(hwnd, himc);
+}
+
+static void key_edge(WinState* w, int k) { if (k >= 0 && k < TS_KEY_COUNT) w->keyEdge[k] = true; }
 
 static LRESULT CALLBACK WndProc(HWND hwnd, UINT msg, WPARAM wp, LPARAM lp) {
     switch (msg) {
@@ -39,18 +109,70 @@ static LRESULT CALLBACK WndProc(HWND hwnd, UINT msg, WPARAM wp, LPARAM lp) {
     case WM_MBUTTONDOWN: if (g_win) { g_win->mmb = true; SetCapture(hwnd); } return 0;
     case WM_MBUTTONUP:   if (g_win) { g_win->mmb = false; ReleaseCapture(); } return 0;
     case WM_MOUSEWHEEL:  if (g_win) { g_win->wheel += GET_WHEEL_DELTA_WPARAM(wp) / WHEEL_DELTA; } return 0;
+    case WM_CHAR: {
+        // wp is one UTF-16 code unit. Ideographs outside the BMP (rare hanzi, emoji)
+        // arrive as a surrogate pair in two WM_CHAR messages, so the high half waits.
+        // Control codes (< 0x20, plus DEL) are shortcuts, never text: Ctrl+A/C/V/X/Z/Y
+        // all land here as 0x01..0x1A and must not be inserted into a field.
+        if (!g_win) break;
+        u32 u = (u32)(wp & 0xFFFF);
+        if (u >= 0xD800 && u <= 0xDBFF) { g_win->pendingHigh = u; return 0; }
+        u32 cp = u;
+        if (u >= 0xDC00 && u <= 0xDFFF) {
+            if (g_win->pendingHigh) {
+                cp = 0x10000u + ((g_win->pendingHigh - 0xD800u) << 10) + (u - 0xDC00u);
+                g_win->pendingHigh = 0;
+            } else cp = 0xFFFD;
+        } else g_win->pendingHigh = 0;
+        if (cp < 0x20 || cp == 0x7F) return 0;
+        win_push_rune(g_win, cp);
+        return 0;
+    }
+    case WM_IME_STARTCOMPOSITION:
+        if (g_win) g_win->imeComposing = true;
+        ime_place(hwnd, g_win);
+        break;                       // -> DefWindowProcW: the IME still draws composition
+    case WM_IME_COMPOSITION:
+        // Only the position is ours to decide. Reading GCS_RESULTSTR here and also
+        // taking the WM_CHAR that Windows posts for the same commit would insert every
+        // character twice, so the result string is deliberately left to the default path.
+        if (g_win) ime_place(hwnd, g_win);
+        break;
+    case WM_IME_ENDCOMPOSITION:
+        if (g_win) g_win->imeComposing = false;
+        break;
     case WM_KEYDOWN:
     case WM_SYSKEYDOWN:
         if (g_win) {
+            bool c = g_win->ctrl;
             switch (wp) {
                 case VK_SPACE:  g_win->space = true; break;
                 case VK_SHIFT:  g_win->shift = true; break;
                 case VK_CONTROL:g_win->ctrl = true; break;
-                case 'C': g_win->keyC = true; break;
-                case 'V': g_win->keyV = true; break;
-                case 'Z': g_win->keyZ = true; break;
-                case 'Y': g_win->keyY = true; break;
-                case VK_ESCAPE: PostMessage(hwnd, WM_CLOSE, 0, 0); break;
+                case 'C': g_win->keyC = true; if (c) key_edge(g_win, TS_KEY_COPY); break;
+                case 'V': g_win->keyV = true; if (c) key_edge(g_win, TS_KEY_PASTE); break;
+                case 'Z': g_win->keyZ = true; if (c) key_edge(g_win, TS_KEY_UNDO); break;
+                case 'Y': g_win->keyY = true; if (c) key_edge(g_win, TS_KEY_REDO); break;
+                case 'A': if (c) key_edge(g_win, TS_KEY_SELECT_ALL); break;
+                case 'X': if (c) key_edge(g_win, TS_KEY_CUT); break;
+                case VK_BACK:   key_edge(g_win, TS_KEY_BACKSPACE); break;
+                case VK_DELETE: key_edge(g_win, TS_KEY_DELETE); break;
+                case VK_LEFT:   key_edge(g_win, c ? TS_KEY_WORD_LEFT : TS_KEY_LEFT); break;
+                case VK_RIGHT:  key_edge(g_win, c ? TS_KEY_WORD_RIGHT : TS_KEY_RIGHT); break;
+                case VK_UP:     key_edge(g_win, TS_KEY_UP); break;
+                case VK_DOWN:   key_edge(g_win, TS_KEY_DOWN); break;
+                case VK_HOME:   key_edge(g_win, c ? TS_KEY_TEXT_START : TS_KEY_LINE_START); break;
+                case VK_END:    key_edge(g_win, c ? TS_KEY_TEXT_END : TS_KEY_LINE_END); break;
+                case VK_RETURN: key_edge(g_win, TS_KEY_ENTER); break;
+                case VK_TAB:    key_edge(g_win, TS_KEY_TAB); break;
+                case VK_ESCAPE:
+                    g_win->escEdge = true;
+                    // ESC inside a composition belongs to the IME (it cancels the pinyin),
+                    // and ESC in a text field means "done typing". Only an unfocused
+                    // viewport may quit: quitting because a Chinese user pressed ESC to
+                    // dismiss a candidate list is not a feature.
+                    if (!g_win->imeComposing && !g_win->uiTextFocus) PostMessage(hwnd, WM_CLOSE, 0, 0);
+                    break;
             }
         }
         return 0;
@@ -81,8 +203,7 @@ bool win_create(WinState* w, const char* title, u32 width, u32 height) {
     SetProcessDpiAwarenessContext(DPI_AWARENESS_CONTEXT_PER_MONITOR_AWARE_V2);
 
     wchar_t wtitle[256];
-    int n = MultiByteToWideChar(CP_UTF8, 0, title, -1, wtitle, 255);
-    if (n <= 0) return false;
+    if (ts_to_wide(title, wtitle, 256) <= 0) return false;
 
     WNDCLASSEXW wc;
     ZeroMemory(&wc, sizeof(wc));
@@ -130,24 +251,49 @@ void win_end_frame(WinState* w) {
     w->wheel = 0;
     w->resized = false;
     w->keyC = w->keyV = w->keyZ = w->keyY = false;
+    w->escEdge = false;
+    for (int i = 0; i < TS_KEY_COUNT; i++) w->keyEdge[i] = false;
+    // The codepoint queue is NOT cleared here: nuklear accepts at most NK_INPUT_MAX
+    // (16) bytes of text per frame, so a long IME commit is still draining.
 }
 
-bool win_pick_file_model(HWND owner, char* outPath, size_t cap) {
+void win_set_title(HWND hwnd, const char* utf8) {
+    wchar_t wt[1024];
+    if (!hwnd || ts_to_wide(utf8, wt, 1024) <= 0) return;
+    SetWindowTextW(hwnd, wt);
+}
+
+bool win_pick_file_model(HWND owner, char* outPath, size_t cap,
+                         const char* titleUtf8, const char* filterDescUtf8, const char* allDescUtf8) {
     // W-version dialog on purpose: the A-version converts the Unicode shell path through
     // the system ANSI code page, and characters the ACP cannot represent arrive as '?'
     // (measured: a CJK model folder produced 'D:\Downloads\?_M4A4_...' + CreateFileA
     // gle=123). The app's path currency is UTF-8, matching ts_create_file.
     wchar_t wbuf[512];
     ZeroMemory(wbuf, sizeof(wbuf));
+
+    // OPENFILENAME wants "description\0pattern\0description\0pattern\0\0". The patterns
+    // are ASCII extensions; only the descriptions are localised.
+    wchar_t wtitle[256], wdesc[256], wall[256];
+    ts_to_wide(titleUtf8 ? titleUtf8 : "Open model", wtitle, 256);
+    ts_to_wide(filterDescUtf8 ? filterDescUtf8 : "Paintable models", wdesc, 256);
+    ts_to_wide(allDescUtf8 ? allDescUtf8 : "All files", wall, 256);
+    wchar_t wfilter[640];
+    wchar_t* f = wfilter;
+    auto put = [&](const wchar_t* s) { while (*s) *f++ = *s++; *f++ = 0; };
+    put(wdesc);  put(L"*.glb;*.gltf;*.obj");
+    put(wall);   put(L"*.*");
+    *f = 0;      // the double NUL that ends the filter block
+
     OPENFILENAMEW of;
     ZeroMemory(&of, sizeof(of));
     of.lStructSize = sizeof(of);
     of.hwndOwner = owner;
-    of.lpstrFilter = L"Paintable models (*.glb;*.gltf;*.obj)\0*.glb;*.gltf;*.obj\0All files\0*.*\0";
+    of.lpstrFilter = wfilter;
     of.lpstrFile = wbuf;
     of.nMaxFile = (DWORD)(sizeof(wbuf) / sizeof(wbuf[0]));
     of.lpstrInitialDir = L"samples";
-    of.lpstrTitle = L"Open model (.glb/.gltf/.obj)";
+    of.lpstrTitle = wtitle;
     of.Flags = OFN_FILEMUSTEXIST | OFN_PATHMUSTEXIST | OFN_EXPLORER | OFN_HIDEREADONLY
                | OFN_NOCHANGEDIR;   // the process cwd must not move: exports and the
                                     // log file are cwd-relative
@@ -166,10 +312,54 @@ bool win_pick_file_model(HWND owner, char* outPath, size_t cap) {
         ts_log(TS_LOG_ERROR, "picked path too long to canonicalize");
         return false;
     }
-    int m = WideCharToMultiByte(CP_UTF8, 0, wfull, -1, outPath, (int)cap, 0, 0);
-    if (m <= 0) {
+    if (ts_from_wide(wfull, outPath, (int)cap) <= 0) {
         ts_log(TS_LOG_ERROR, "picked path does not fit %u UTF-8 bytes", (u32)cap);
         return false;
     }
     return true;
+}
+
+// --------------------------------------------------------------------------- clipboard
+// CF_UNICODETEXT only. CF_TEXT/CF_OEMTEXT would route Chinese through the ANSI code
+// page, which is the same loss the file dialog had -- and pasting a Chinese folder
+// path into the export field is exactly what this is for.
+bool win_clipboard_copy(const char* utf8, int len) {
+    if (!utf8 || len <= 0) return false;
+    wchar_t wsrc[2048];
+    char z[2048];
+    if (len >= (int)sizeof(z)) return false;
+    memcpy(z, utf8, (size_t)len);
+    z[len] = 0;
+    if (ts_to_wide(z, wsrc, 2048) <= 0) return false;
+    int bytes = (int)((wcslen(wsrc) + 1) * sizeof(wchar_t));
+    if (!OpenClipboard(0)) return false;
+    bool ok = false;
+    HGLOBAL hg = GlobalAlloc(GMEM_MOVEABLE, (size_t)bytes);
+    if (hg) {
+        void* p = GlobalLock(hg);
+        if (p) {
+            memcpy(p, wsrc, (size_t)bytes);
+            GlobalUnlock(hg);
+            if (!EmptyClipboard()) { ok = false; }
+            else ok = SetClipboardData(CF_UNICODETEXT, hg) != 0;
+        }
+        if (!ok) GlobalFree(hg);
+    }
+    CloseClipboard();
+    return ok;
+}
+
+int win_clipboard_paste(char* utf8Out, int capBytes) {
+    if (!utf8Out || capBytes <= 0) return 0;
+    utf8Out[0] = 0;
+    if (!IsClipboardFormatAvailable(CF_UNICODETEXT)) return 0;
+    if (!OpenClipboard(0)) return 0;
+    int written = 0;
+    HANDLE h = GetClipboardData(CF_UNICODETEXT);
+    if (h) {
+        wchar_t* w = (wchar_t*)GlobalLock(h);
+        if (w) { written = ts_from_wide(w, utf8Out, capBytes) > 0 ? (int)strlen(utf8Out) : 0; GlobalUnlock(h); }
+    }
+    CloseClipboard();
+    return written;
 }

@@ -121,21 +121,110 @@ static inline void ts_log(int level, const char* fmt, ...) {
 #define TS_ASSERT(cond, ...) \
     do { if (!(cond)) { ts_log(TS_LOG_ERROR, "assert: %s", #cond); __VA_ARGS__ ; } } while (0)
 
+// ------------------------------------------------------------------- text encoding
+// Text inside the app is UTF-8 (source literals, nuklear, .blk contents, logs).
+// Everything that leaves the process for Win32 is UTF-16. These are the only two
+// converters in the tree, and both are strict about UTF-8: a sequence that is not
+// valid UTF-8 is assumed to be legacy ACP bytes (argv arrives that way on a GBK
+// system) and is converted from the ANSI code page instead. Pure ASCII is
+// identical under both, which is why this fallback never shows up in tests.
+static inline int ts_to_wide(const char* u8, wchar_t* out, int outChars) {
+    if (!u8 || !out || outChars <= 0) return 0;
+    out[0] = 0;
+    int n = MultiByteToWideChar(CP_UTF8, MB_ERR_INVALID_CHARS, u8, -1, out, outChars);
+    if (n > 0) return n;
+    n = MultiByteToWideChar(CP_ACP, 0, u8, -1, out, outChars);
+    if (n > 0) return n;
+    SetLastError(ERROR_INVALID_NAME);
+    return 0;
+}
+
+static inline int ts_from_wide(const wchar_t* w, char* out, int outBytes) {
+    if (!w || !out || outBytes <= 0) return 0;
+    out[0] = 0;
+    int n = WideCharToMultiByte(CP_UTF8, 0, w, -1, out, outBytes, 0, 0);
+    if (n <= 0) out[0] = 0;
+    return n;
+}
+
+// Decodes one UTF-8 sequence into a codepoint. Returns the byte count consumed
+// (0 at the end of the string, -1 on a malformed sequence). Hand-rolled rather
+// than Win32 because callers walk a buffer without NUL guarantees.
+static inline int ts_utf8_next(const char* s, u32* cp) {
+    const u8* p = (const u8*)s;
+    if (!p[0]) { *cp = 0; return 0; }
+    if (p[0] < 0x80) { *cp = p[0]; return 1; }
+    int need = 0;
+    u32 v = 0;
+    if ((p[0] & 0xE0) == 0xC0) { v = p[0] & 0x1Fu; need = 1; }
+    else if ((p[0] & 0xF0) == 0xE0) { v = p[0] & 0x0Fu; need = 2; }
+    else if ((p[0] & 0xF8) == 0xF0) { v = p[0] & 0x07u; need = 3; }
+    else return -1;
+    for (int i = 1; i <= need; i++) {
+        if ((p[i] & 0xC0) != 0x80) return -1;
+        v = (v << 6) | (u32)(p[i] & 0x3F);
+    }
+    if (need == 1 && v < 0x80) return -1;         // overlong
+    if (need == 2 && v < 0x800) return -1;
+    if (need == 3 && v < 0x10000) return -1;
+    if (v > 0x10FFFF || (v >= 0xD800 && v <= 0xDFFF)) return -1;
+    *cp = v;
+    return need + 1;
+}
+
 // --------------------------------------------------------------------- file paths
 // Paths inside the app are UTF-8. The A-family Win32 APIs interpret bytes in the
 // system ANSI code page, and the A-version file dialog converts the Unicode shell path
 // through that same code page -- on a machine whose ACP cannot represent the characters
 // they become literal '?' bytes and CreateFileA fails gle=123 (measured with a CJK
-// model path from the UI dialog). So: UTF-16 for all file I/O. A path that is not valid
-// UTF-8 is treated as legacy ACP bytes (argv arrives that way on a GBK system) and
-// converted accordingly; pure ASCII is identical under both.
+// model path from the UI dialog). So: UTF-16 for all file I/O, including directory
+// enumeration (see ts_find_first: an A-family FindFirstFile on a CJK export folder
+// simply finds nothing, which the validator then reports as "no .blk" -- or passes
+// vacuously because the stray-file scan found no files at all).
 static inline HANDLE ts_create_file(const char* path, DWORD access, DWORD share,
                                     DWORD creation, DWORD flags) {
     wchar_t wpath[1024];
-    int n = MultiByteToWideChar(CP_UTF8, MB_ERR_INVALID_CHARS, path, -1, wpath, 1024);
-    if (n <= 0) n = MultiByteToWideChar(CP_ACP, 0, path, -1, wpath, 1024);
-    if (n <= 0) { SetLastError(ERROR_INVALID_NAME); return INVALID_HANDLE_VALUE; }
+    if (!ts_to_wide(path, wpath, 1024)) return INVALID_HANDLE_VALUE;
     return CreateFileW(wpath, access, share, 0, creation, flags, 0);
+}
+
+// Directory enumeration over a UTF-8 pattern ("out/skin*/*.blk"). Names come back as
+// UTF-8, so they compare correctly against the names stored in a .blk.
+struct TsFind {
+    HANDLE h;
+    wchar_t wname[300];
+    char    name[900];
+    u64     size;
+    bool    isDir;
+};
+
+static inline bool ts_find_first(const char* patternUtf8, TsFind* f) {
+    wchar_t wpat[1024];
+    f->h = INVALID_HANDLE_VALUE; f->name[0] = 0; f->size = 0; f->isDir = false;
+    if (!ts_to_wide(patternUtf8, wpat, 1024)) return false;
+    WIN32_FIND_DATAW fd;
+    f->h = FindFirstFileW(wpat, &fd);
+    if (f->h == INVALID_HANDLE_VALUE) return false;
+    lstrcpynW(f->wname, fd.cFileName, 300);
+    ts_from_wide(f->wname, f->name, (int)sizeof(f->name));
+    f->size = ((u64)fd.nFileSizeHigh << 32) | fd.nFileSizeLow;
+    f->isDir = (fd.dwFileAttributes & FILE_ATTRIBUTE_DIRECTORY) != 0;
+    return true;
+}
+
+static inline bool ts_find_next(TsFind* f) {
+    if (f->h == INVALID_HANDLE_VALUE) return false;
+    WIN32_FIND_DATAW fd;
+    if (!FindNextFileW(f->h, &fd)) return false;
+    lstrcpynW(f->wname, fd.cFileName, 300);
+    ts_from_wide(f->wname, f->name, (int)sizeof(f->name));
+    f->size = ((u64)fd.nFileSizeHigh << 32) | fd.nFileSizeLow;
+    f->isDir = (fd.dwFileAttributes & FILE_ATTRIBUTE_DIRECTORY) != 0;
+    return true;
+}
+
+static inline void ts_find_close(TsFind* f) {
+    if (f->h != INVALID_HANDLE_VALUE) { FindClose(f->h); f->h = INVALID_HANDLE_VALUE; }
 }
 
 // --------------------------------------------------------------------- file read
@@ -165,9 +254,7 @@ static inline void* ts_read_file(Arena* a, const char* path, size_t* outSize) {
 // keeps CJK export/sidecar paths working (same reason ts_create_file exists).
 static inline FILE* ts_fopen(const char* path, const char* mode) {
     wchar_t wp[1024], wm[24];
-    int n = MultiByteToWideChar(CP_UTF8, MB_ERR_INVALID_CHARS, path, -1, wp, 1024);
-    if (n <= 0) n = MultiByteToWideChar(CP_ACP, 0, path, -1, wp, 1024);
-    if (n <= 0) return 0;
+    if (!ts_to_wide(path, wp, 1024)) return 0;
     MultiByteToWideChar(CP_UTF8, 0, mode, -1, wm, 24);
     return _wfopen(wp, wm);
 }
@@ -182,13 +269,11 @@ static inline void ts_mkdir_p(const char* path) {
     for (char* p = tmp + 1; *p; p++) {
         if (*p == '/' || *p == '\\') {
             *p = 0;
-            if (MultiByteToWideChar(CP_UTF8, MB_ERR_INVALID_CHARS, tmp, -1, wpath, 1024) > 0)
-                CreateDirectoryW(wpath, 0);
+            if (ts_to_wide(tmp, wpath, 1024)) CreateDirectoryW(wpath, 0);
             *p = '/';
         }
     }
-    if (MultiByteToWideChar(CP_UTF8, MB_ERR_INVALID_CHARS, tmp, -1, wpath, 1024) > 0)
-        CreateDirectoryW(wpath, 0);
+    if (ts_to_wide(tmp, wpath, 1024)) CreateDirectoryW(wpath, 0);
 }
 
 static inline bool ts_write_file(const char* path, const void* data, size_t size) {

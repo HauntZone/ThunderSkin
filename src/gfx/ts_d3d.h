@@ -119,6 +119,11 @@ void swapchain_destroy(Gfx* g, SwapChain* sc);
 
 // --- resources ---------------------------------------------------------------
 bool tex_create_rgba8(Gfx* g, Texture* t, u32 w, u32 h, bool asSRGB, bool asRTV, bool asUAV, const u8* src, u32 srcRowPitch);
+// Single-channel coverage texture, used for the nuklear font atlas. Baking CJK as
+// ALPHA8/R8 keeps the atlas at 1 byte per texel: the full ideograph block measures
+// 1024x8192, which is 8.4 MB as R8 instead of 33.5 MB as RGBA8. The UI shader samples
+// .r as coverage for this texture only (see ts_nk_d3d11.cpp).
+bool tex_create_r8(Gfx* g, Texture* t, u32 w, u32 h, const u8* src, u32 srcRowPitch);
 // Explicit-format variant: needed for the offscreen capture target and for any
 // non-UNORM paint target we add later. `fmt` must not be a _SRGB variant for paint
 // targets (spike2 measured a 73-level colour shift from the implicit conversion).

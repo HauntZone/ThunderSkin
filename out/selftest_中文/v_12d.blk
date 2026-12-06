@@ -1,0 +1,16 @@
+name:t="user"
+set_tex {
+  from:t="v_12d_tex0_c*"
+  to:t="v_12d_tex0.dds"
+  param:t="camo_skin_tex"
+}
+set_tex {
+  from:t="body_c*"
+  to:t="body.dds"
+  param:t="camo_skin_tex"
+}
+set_tex {
+  from:t="body_2_c*"
+  to:t="body_2.dds"
+  param:t="camo_skin_tex"
+}

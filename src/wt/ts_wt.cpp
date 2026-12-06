@@ -26,20 +26,23 @@ static const char* find_quote_pair(const char* haystack, const char* needle, cha
 bool wt_template_load(TsTemplate* t, const char* folder) {
     ZeroMemory(t, sizeof(*t));
     t->folder[0] = 0;
+    t->synthesized = false;
     snprintf(t->note, sizeof(t->note), "not loaded");
 
-    // Find the single .blk in the folder.
+    // Find the single .blk in the folder. W-family on purpose: the A-family converts
+    // the pattern through the system ANSI code page, so a Chinese template folder is
+    // simply "not found" here -- and a not-found scan elsewhere reads as a clean
+    // validation run (see ts_find_first).
     char pattern[600];
     snprintf(pattern, sizeof(pattern), "%s/*.blk", folder);
-    WIN32_FIND_DATAA fd;
-    HANDLE h = FindFirstFileA(pattern, &fd);
-    if (h == INVALID_HANDLE_VALUE) {
+    TsFind fd;
+    if (!ts_find_first(pattern, &fd)) {
         snprintf(t->note, sizeof(t->note), "no .blk found in %s", folder);
         return false;
     }
     char blkPath[600];
-    snprintf(blkPath, sizeof(blkPath), "%s/%s", folder, fd.cFileName);
-    FindClose(h);
+    snprintf(blkPath, sizeof(blkPath), "%s/%s", folder, fd.name);
+    ts_find_close(&fd);
 
     // The .blk base name IS the vehicle internal id.
     const char* base = strrchr(blkPath, '/');
@@ -94,10 +97,74 @@ bool wt_template_load(TsTemplate* t, const char* folder) {
     return t->loaded;
 }
 
+// ---------------------------------------------------------------------------
+// Game-safe file names
+// ---------------------------------------------------------------------------
+
+// The official rule (and what wt_validate enforces): texture file names are lowercase
+// ASCII letters, digits and '_'. Model material names are not necessarily that -- a
+// Chinese community model carries names like "车身_迷彩" -- and writing such a name
+// straight into the .blk produces a folder the game cannot use. Fold what can be
+// folded, drop what cannot, and never emit an empty or colliding name.
+// Returns false when anything had to change.
+static bool ascii_safe_name(const char* src, char* out, size_t cap, const char* fallback) {
+    size_t o = 0;
+    bool changed = false;
+    bool prevUnder = true;                       // a leading '_' is dropped as well
+    for (const unsigned char* p = (const unsigned char*)src; p && *p; p++) {
+        char c = (char)*p;
+        if (c >= 'A' && c <= 'Z') { c = (char)(c - 'A' + 'a'); changed = true; }
+        if (!((c >= 'a' && c <= 'z') || (c >= '0' && c <= '9') || c == '_')) {
+            c = '_'; changed = true;
+        }
+        if (c == '_') {
+            if (prevUnder) continue;             // collapse runs of separators
+            prevUnder = true;
+        } else prevUnder = false;
+        if (o + 1 >= cap) { changed = true; break; }
+        out[o++] = c;
+    }
+    while (o && out[o - 1] == '_') { o--; changed = true; }
+    out[o] = 0;
+    if (!o) { snprintf(out, cap, "%s", fallback); return false; }
+    return !changed;
+}
+
+static void record_rename(TsTemplate* t, const char* from, const char* to) {
+    if (t->renameCount >= (u32)(sizeof(t->renames) / sizeof(t->renames[0]))) return;
+    snprintf(t->renames[t->renameCount++], sizeof(t->renames[0]), "'%s' -> '%s'", from, to);
+}
+
+// Appends _<index> until the name is unique among the rules built so far. Two
+// different Chinese material names can fold to the same ASCII stem ("body_车身" and
+// "body_迷彩" both become "body"), and a silent collision would make one texture
+// overwrite the other while every check still passed.
+static void make_unique(TsTemplate* t, char* name, size_t cap, u32 index) {
+    for (int guard = 0; guard < 64; guard++) {
+        bool clash = false;
+        for (u32 k = 0; k < t->ruleCount; k++) {
+            const char* other = t->rules[k].to;
+            size_t nl = strlen(name);
+            if (!strncmp(other, name, nl) && (other[nl] == '.' || other[nl] == 0)) { clash = true; break; }
+        }
+        if (!clash) return;
+        char stem[96];
+        snprintf(stem, sizeof(stem), "%s", name);
+        for (char* q = stem + strlen(stem) - 1; q >= stem; q--)
+            if (*q == '_' && q[1] >= '0' && q[1] <= '9') { *q = 0; break; }
+            else if (*q == '_') break;
+        snprintf(name, cap, "%s_%u", stem, index);
+    }
+}
+
 bool wt_template_synthesize(TsTemplate* t, const char* vehicleId, const char* const* texNames, u32 count) {
     ZeroMemory(t, sizeof(*t));
-    snprintf(t->vehicleId, sizeof(t->vehicleId), "%s", vehicleId);
+    char vid[128];
+    if (!ascii_safe_name(vehicleId ? vehicleId : "skin", vid, sizeof(vid), "skin"))
+        record_rename(t, vehicleId ? vehicleId : "", vid);
+    snprintf(t->vehicleId, sizeof(t->vehicleId), "%s", vid);
     t->folder[0] = 0;
+    t->synthesized = true;
     for (u32 i = 0; i < count && t->ruleCount < 64; i++) {
         TsRule& ru = t->rules[t->ruleCount];
         ZeroMemory(&ru, sizeof(ru));
@@ -105,11 +172,15 @@ bool wt_template_synthesize(TsTemplate* t, const char* vehicleId, const char* co
         // a positional name rather than emitting an empty filename.
         char nm[96];
         if (texNames[i] && texNames[i][0]) snprintf(nm, sizeof(nm), "%s", texNames[i]);
-        else snprintf(nm, sizeof(nm), "%s_tex%u", vehicleId, i);
+        else snprintf(nm, sizeof(nm), "%s_tex%u", t->vehicleId, i);
+        char safe[96], fallback[96];
+        snprintf(fallback, sizeof(fallback), "%s_tex%u", t->vehicleId, i);
+        if (!ascii_safe_name(nm, safe, sizeof(safe), fallback)) record_rename(t, nm, safe);
+        make_unique(t, safe, sizeof(safe), i);
         // Game texture names carry a suffix (`_c*` for colour) that the exported file
         // name does not. Synthesising this is a guess: it must be flagged unverified.
-        snprintf(ru.from, sizeof(ru.from), "%s_c*", nm);
-        snprintf(ru.to, sizeof(ru.to), "%s.tga", nm);
+        snprintf(ru.from, sizeof(ru.from), "%s_c*", safe);
+        snprintf(ru.to, sizeof(ru.to), "%s.tga", safe);
         ru.kind = TS_TK_SET;
         ru.camoSkinTex = true;
         t->ruleCount++;
@@ -121,7 +192,7 @@ bool wt_template_synthesize(TsTemplate* t, const char* vehicleId, const char* co
 
 bool wt_template_write(const TsTemplate* t, const char* folder) {
     char path[600];
-    snprintf(path, sizeof(path), "%s/%s.blk", folder, t->vehicleId);
+    snprintf(path, sizeof(path), "%s/%s.blk", folder, t->vehicleId[0] ? t->vehicleId : "skin");
     FILE* f = ts_fopen(path, "wb");
     if (!f) { ts_log(TS_LOG_ERROR, "cannot create %s", path); return false; }
 
@@ -146,6 +217,18 @@ bool wt_template_write(const TsTemplate* t, const char* folder) {
     fclose(f);
     ts_log(TS_LOG_INFO, "wrote %s (%u rules)", path, t->ruleCount);
     return true;
+}
+
+bool wt_set_vehicle_id(TsTemplate* t, const char* vehicleId) {
+    if (!vehicleId || !vehicleId[0]) return true;          // nothing typed: keep current
+    char safe[128];
+    if (ascii_safe_name(vehicleId, safe, sizeof(safe), "skin")) {
+        snprintf(t->vehicleId, sizeof(t->vehicleId), "%s", safe);
+        return true;
+    }
+    record_rename(t, vehicleId, safe);
+    snprintf(t->vehicleId, sizeof(t->vehicleId), "%s", safe);
+    return false;
 }
 
 // ---------------------------------------------------------------------------
@@ -208,18 +291,21 @@ static bool ascii_ok(const char* name) {
 void wt_validate(TsReport* rep, const char* folder, const TsTemplate* t, bool isAircraft) {
     ZeroMemory(rep, sizeof(*rep));
 
-    // Exactly one .blk in the archive.
+    // Exactly one .blk in the archive. Both scans are W-family: with FindFirstFileA on
+    // a CJK folder every handle comes back INVALID, blkCount stays 0 and the stray-file
+    // loop never runs -- so the folder is reported as empty rather than as unreadable,
+    // and an export that was never checked looks like one that passed.
     char pat[600];
     snprintf(pat, sizeof(pat), "%s/*.blk", folder);
-    WIN32_FIND_DATAA fd;
-    HANDLE h = FindFirstFileA(pat, &fd);
+    TsFind fd;
     u32 blkCount = 0;
-    while (h != INVALID_HANDLE_VALUE) { blkCount++; if (!FindNextFileA(h, &fd)) break; }
-    if (h != INVALID_HANDLE_VALUE) FindClose(h);
+    if (ts_find_first(pat, &fd)) {
+        do { blkCount++; } while (ts_find_next(&fd));
+        ts_find_close(&fd);
+    }
     if (blkCount == 0) add_issue(rep, TS_V_ERROR, "no .blk config in the output folder");
     else if (blkCount > 1) add_issue(rep, TS_V_ERROR, "%u .blk files: the archive must contain exactly one", blkCount);
 
-    u32 referenced = 0;
     for (u32 i = 0; i < t->ruleCount; i++) {
         const TsRule& ru = t->rules[i];
         char path[600];
@@ -231,8 +317,6 @@ void wt_validate(TsReport* rep, const char* folder, const TsTemplate* t, bool is
         if (!tex_dims(path, &w, &hgt)) {
             add_issue(rep, TS_V_ERROR, "'%s' referenced by the .blk is missing from the folder", ru.to);
         } else {
-            referenced++;
-            rep->totalBytes += 0;   // sized separately below
             if (w != hgt) add_issue(rep, TS_V_ERROR, "'%s' is %ux%u: camouflage textures must be square", ru.to, w, hgt);
             if (!allowed_size(w)) {
                 if (w == 8192) add_issue(rep, isAircraft ? TS_V_WARN : TS_V_ERROR,
@@ -266,29 +350,22 @@ void wt_validate(TsReport* rep, const char* folder, const TsTemplate* t, bool is
 
     // No unreferenced texture files.
     snprintf(pat, sizeof(pat), "%s/*.*", folder);
-    h = FindFirstFileA(pat, &fd);
     u32 stray = 0;
-    while (h != INVALID_HANDLE_VALUE) {
-        const char* name = fd.cFileName;
-        if (!_stricmp(name, ".") || !_stricmp(name, "..")) { if (!FindNextFileA(h, &fd)) break; continue; }
-        bool isTex = !_stricmp(strrchr(name, '.') ? strrchr(name, '.') : "", ".dds") ||
-                     !_stricmp(strrchr(name, '.') ? strrchr(name, '.') : "", ".tga") ||
-                     !_stricmp(strrchr(name, '.') ? strrchr(name, '.') : "", ".png");
-        if (isTex) {
-            bool found = false;
-            for (u32 i = 0; i < t->ruleCount; i++) if (!_stricmp(t->rules[i].to, name)) { found = true; break; }
-            if (!found) stray++;
-            WIN32_FIND_DATAA one;
-            char fp[600]; snprintf(fp, sizeof(fp), "%s/%s", folder, name);
-            HANDLE hf = FindFirstFileA(fp, &one);
-            if (hf != INVALID_HANDLE_VALUE) {
-                rep->totalBytes += ((u64)one.nFileSizeHigh << 32) | one.nFileSizeLow;
-                FindClose(hf);
+    if (ts_find_first(pat, &fd)) {
+        do {
+            const char* name = fd.name;
+            if (!_stricmp(name, ".") || !_stricmp(name, "..")) continue;
+            const char* dot = strrchr(name, '.');
+            bool isTex = dot && (!_stricmp(dot, ".dds") || !_stricmp(dot, ".tga") || !_stricmp(dot, ".png"));
+            if (isTex) {
+                bool found = false;
+                for (u32 i = 0; i < t->ruleCount; i++) if (!_stricmp(t->rules[i].to, name)) { found = true; break; }
+                if (!found) stray++;
+                rep->totalBytes += fd.size;
             }
-        }
-        if (!FindNextFileA(h, &fd)) break;
+        } while (ts_find_next(&fd));
+        ts_find_close(&fd);
     }
-    if (h != INVALID_HANDLE_VALUE) FindClose(h);
     if (stray) add_issue(rep, TS_V_ERROR, "%u texture file(s) not referenced by the .blk", stray);
 
     if (isAircraft && t->ruleCount)

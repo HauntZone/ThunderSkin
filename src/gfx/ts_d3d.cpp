@@ -173,6 +173,36 @@ void gfx_report(Gfx* g) {
 
 // -------------------------------------------------------------------- resources
 
+bool tex_create_r8(Gfx* g, Texture* t, u32 w, u32 h, const u8* src, u32 srcRowPitch) {
+    ZeroMemory(t, sizeof(*t));
+    D3D11_TEXTURE2D_DESC d;
+    ZeroMemory(&d, sizeof(d));
+    d.Width = w; d.Height = h; d.MipLevels = 1; d.ArraySize = 1;
+    d.Format = DXGI_FORMAT_R8_UNORM;
+    d.SampleDesc.Count = 1;
+    d.Usage = D3D11_USAGE_DEFAULT;
+    d.BindFlags = D3D11_BIND_SHADER_RESOURCE;
+
+    D3D11_SUBRESOURCE_DATA init;
+    ZeroMemory(&init, sizeof(init));
+    if (src) { init.pSysMem = src; init.SysMemPitch = srcRowPitch ? srcRowPitch : w; }
+
+    HRESULT hr = g->dev->CreateTexture2D(&d, src ? &init : 0, &t->tex);
+    if (FAILED(hr)) { ts_log(TS_LOG_ERROR, "CreateTexture2D R8 %ux%u hr=0x%08lx", w, h, (unsigned long)hr); return false; }
+
+    D3D11_SHADER_RESOURCE_VIEW_DESC sv;
+    ZeroMemory(&sv, sizeof(sv));
+    sv.Format = d.Format;
+    sv.ViewDimension = D3D11_SRV_DIMENSION_TEXTURE2D;
+    sv.Texture2D.MipLevels = 1;
+    if (FAILED(g->dev->CreateShaderResourceView(t->tex, &sv, &t->srv))) {
+        ts_log(TS_LOG_ERROR, "font atlas SRV failed (%ux%u R8)", w, h);
+        return false;
+    }
+    t->w = w; t->h = h; t->srgb = false;
+    return true;
+}
+
 bool tex_create_rgba8(Gfx* g, Texture* t, u32 w, u32 h, bool asSRGB, bool asRTV, bool asUAV,
                       const u8* src, u32 srcRowPitch) {
     ZeroMemory(t, sizeof(*t));

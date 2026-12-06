@@ -26,7 +26,16 @@ struct TsTemplate {
     TsRule rules[64];
     u32  ruleCount;
     bool loaded;
+    bool synthesized;            // no game template: from: patterns are guesses
     char note[256];
+
+    // Game-name sanitisation record. Model texture/material names are not necessarily
+    // legal WT file names (a Chinese community model carries names like "车身_迷彩"),
+    // so the synthesiser folds them to lowercase ASCII and records "old -> new" here.
+    // Rule i keeps its index even after sanitising, which is what lets run_export map
+    // rule i onto paint target i instead of guessing with substring matches.
+    u32  renameCount;
+    char renames[8][128];
 };
 
 // Reads a game-generated template folder (the result of "Create Camouflage Example").
@@ -38,6 +47,12 @@ bool wt_template_write(const TsTemplate* t, const char* folder);
 // Emitted when there is no template: names are guessed from the model's texture names.
 // The validator and the UI must both say clearly that this is unverified.
 bool wt_template_synthesize(TsTemplate* t, const char* vehicleId, const char* const* texNames, u32 count);
+
+// Sets the .blk base name from user input, folding it to a legal game id and recording
+// the change in t->renames. Returns false when the name had to change (the panel must
+// then say so -- silently exporting under a different name than the user typed is the
+// kind of surprise this project treats as a bug).
+bool wt_set_vehicle_id(TsTemplate* t, const char* vehicleId);
 
 // --- validation ---------------------------------------------------------------
 enum { TS_V_OK = 0, TS_V_WARN = 1, TS_V_ERROR = 2 };
