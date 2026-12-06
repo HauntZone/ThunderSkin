@@ -1,0 +1,236 @@
+probe_winding: samples/V-12D.glb
+[  ok ] scene graph: 61 mesh instances under 193 nodes
+[  ok ] loaded samples/V-12D.glb: 129839 tris / 5 targets / 79 prims / 193 nodes
+
+== model-wide winding vs stored normals ==
+tris with winding agreeing with normals (spec CCW-out, dot>0): 129824
+tris with winding opposite  to normals (dot<=0):               15
+=> with FrontCounterClockwise=FALSE + CULL_BACK, the MINORITY convention renders
+   OUTSIDE-IN: those faces are culled from their own normal side.
+
+== per-prim (target, prim, node, tris, frac dot>0, bbox, DEVIANT?) ==
+tgt  0 prim   0 vehicle#hatch1               tris    154 frac_out  1.00 x[ -0.00,  0.47] y[-0.93,-0.85] z[ -0.80, -0.07]
+tgt  0 prim   1 vehicle#flap9_r              tris     20 frac_out  1.00 x[ -4.11, -4.08] y[-0.35,-0.30] z[ -1.15, -1.05]
+tgt  0 prim   2 vehicle#flap8_r              tris      8 frac_out  1.00 x[ -4.11, -4.07] y[-0.35,-0.32] z[ -1.14, -0.98]
+tgt  0 prim   3 vehicle#flap3_r              tris     20 frac_out  1.00 x[ -1.03, -0.99] y[-0.69,-0.64] z[ -1.66, -1.56]
+tgt  0 prim   4 vehicle#flap2_r              tris      8 frac_out  1.00 x[ -1.02, -0.99] y[-0.70,-0.66] z[ -1.63, -1.47]
+tgt  0 prim   5 vehicle#flap5_r              tris     20 frac_out  1.00 x[ -1.78, -1.75] y[-0.61,-0.56] z[ -1.54, -1.43]
+tgt  0 prim   6 vehicle#flap4_r              tris      8 frac_out  1.00 x[ -1.77, -1.74] y[-0.61,-0.58] z[ -1.52, -1.37]
+tgt  0 prim   7 vehicle#flap7_r              tris     20 frac_out  1.00 x[ -2.43, -2.40] y[-0.53,-0.48] z[ -1.43, -1.32]
+tgt  0 prim   8 vehicle#flap6_r              tris      8 frac_out  1.00 x[ -2.42, -2.39] y[-0.55,-0.50] z[ -1.40, -1.25]
+tgt  0 prim   9 vehicle#flap3_l              tris     20 frac_out  1.00 x[  0.99,  1.03] y[-0.69,-0.64] z[ -1.66, -1.56]
+tgt  0 prim  10 vehicle#flap2_l              tris      8 frac_out  1.00 x[  0.99,  1.02] y[-0.70,-0.66] z[ -1.63, -1.47]
+tgt  0 prim  11 vehicle#flap5_l              tris     20 frac_out  1.00 x[  1.75,  1.78] y[-0.61,-0.56] z[ -1.54, -1.43]
+tgt  0 prim  12 vehicle#flap4_l              tris      8 frac_out  1.00 x[  1.74,  1.77] y[-0.61,-0.58] z[ -1.52, -1.37]
+tgt  0 prim  13 vehicle#flap7_l              tris     20 frac_out  1.00 x[  2.40,  2.43] y[-0.53,-0.48] z[ -1.43, -1.32]
+tgt  0 prim  14 vehicle#flap6_l              tris      8 frac_out  1.00 x[  2.39,  2.42] y[-0.55,-0.50] z[ -1.40, -1.25]
+tgt  0 prim  15 vehicle#flap9_l              tris     20 frac_out  1.00 x[  4.08,  4.11] y[-0.35,-0.30] z[ -1.15, -1.05]
+tgt  0 prim  16 vehicle#flap8_l              tris      8 frac_out  1.00 x[  4.08,  4.11] y[-0.35,-0.32] z[ -1.14, -0.98]
+tgt  0 prim  20 vehicle#blister1             tris    244 frac_out  1.00 x[ -0.44,  0.44] y[ 0.70, 1.29] z[  0.09,  1.02]
+tgt  0 prim  23 vehicle#hatch2               tris    154 frac_out  1.00 x[ -0.47,  0.00] y[-0.93,-0.85] z[ -0.80, -0.07]
+tgt  0 prim  24 vehicle#radiator1_7          tris     60 frac_out  1.00 x[ -0.63, -0.44] y[ 0.44, 0.73] z[  2.32,  2.53]
+tgt  0 prim  25 vehicle#radiator1_8          tris     60 frac_out  1.00 x[ -0.75, -0.62] y[ 0.15, 0.50] z[  2.32,  2.53]
+tgt  0 prim  26 vehicle#radiator1_9          tris     52 frac_out  1.00 x[ -0.78, -0.73] y[-0.15, 0.22] z[  2.32,  2.53]
+tgt  0 prim  27 vehicle#radiator1_10         tris     60 frac_out  1.00 x[ -0.77, -0.64] y[-0.46,-0.09] z[  2.32,  2.53]
+tgt  0 prim  28 vehicle#radiator1_11         tris     68 frac_out  1.00 x[ -0.70, -0.46] y[-0.71,-0.40] z[  2.32,  2.53]
+tgt  0 prim  29 vehicle#radiator1_12         tris     52 frac_out  1.00 x[ -0.54, -0.25] y[-0.84,-0.66] z[  2.32,  2.53]
+tgt  0 prim  30 vehicle#pilons_bombs         tris   5676 frac_out  1.00 x[ -0.51,  0.51] y[-0.99,-0.77] z[  0.90,  1.35]
+tgt  0 prim  31 vehicle#radiator1_6          tris     60 frac_out  1.00 x[  0.44,  0.63] y[ 0.44, 0.73] z[  2.32,  2.53]
+tgt  0 prim  32 vehicle#radiator1_5          tris     60 frac_out  1.00 x[  0.62,  0.75] y[ 0.15, 0.50] z[  2.32,  2.53]
+tgt  0 prim  33 vehicle#radiator1_4          tris     52 frac_out  1.00 x[  0.73,  0.78] y[-0.15, 0.22] z[  2.32,  2.53]
+tgt  0 prim  34 vehicle#radiator1_3          tris     60 frac_out  1.00 x[  0.64,  0.77] y[-0.46,-0.09] z[  2.32,  2.53]
+tgt  0 prim  35 vehicle#radiator1_2          tris     68 frac_out  1.00 x[  0.46,  0.70] y[-0.71,-0.40] z[  2.32,  2.53]
+tgt  0 prim  36 vehicle#radiator1_1          tris     52 frac_out  1.00 x[  0.25,  0.54] y[-0.84,-0.66] z[  2.32,  2.53]
+tgt  0 prim  39 vehicle#prop01_1             tris   4299 frac_out  1.00 x[ -1.58,  1.59] y[-0.96, 1.82] z[  3.51,  4.06]
+tgt  0 prim  40 vehicle#fuse                 tris  21844 frac_out  1.00 x[ -2.17,  2.17] y[-0.95, 1.31] z[ -4.84,  3.50]
+tgt  0 prim  41 vehicle#fuse                 tris   2377 frac_out  1.00 x[ -0.77,  0.78] y[-0.88, 0.87] z[  2.32,  3.50]
+tgt  0 prim  49 vehicle#flap_l               tris    318 frac_out  1.00 x[  0.56,  2.01] y[-0.80,-0.57] z[ -1.87, -1.25]
+tgt  0 prim  50 vehicle#wing_l               tris   3354 frac_out  1.00 x[  2.05,  7.61] y[-0.67, 0.09] z[ -1.69,  2.07]
+tgt  0 prim  54 vehicle#flap1_l              tris    428 frac_out  1.00 x[  2.07,  4.50] y[-0.61,-0.29] z[ -1.70, -0.82]
+tgt  0 prim  55 vehicle#aileron_l            tris    582 frac_out  1.00 x[  4.50,  7.47] y[-0.34, 0.06] z[ -1.27, -0.42]
+tgt  0 prim  56 vehicle#gear_l2              tris     72 frac_out  1.00 x[  1.18,  1.24] y[-0.92,-0.26] z[  0.17,  0.21]
+tgt  0 prim  57 vehicle#gear_l1              tris    946 frac_out  1.00 x[  0.93,  2.28] y[-0.79,-0.33] z[  0.21,  1.04]
+tgt  0 prim  58 vehicle#gear_l               tris    196 frac_out  1.00 x[  0.94,  1.23] y[-0.76,-0.58] z[  0.58,  0.69]
+tgt  0 prim  59 vehicle#wheel_l              tris   2798 frac_out  1.00 x[  0.59,  1.36] y[-0.67,-0.26] z[  0.27,  1.05]
+tgt  0 prim  60 vehicle#flap_r               tris    310 frac_out  1.00 x[ -2.01, -0.56] y[-0.80,-0.57] z[ -1.87, -1.25]
+tgt  0 prim  61 vehicle#wing_r               tris   2714 frac_out  1.00 x[ -7.61, -2.05] y[-0.67, 0.09] z[ -1.69,  1.21]
+tgt  0 prim  65 vehicle#flap1_r              tris    427 frac_out  1.00 x[ -4.50, -2.07] y[-0.61,-0.29] z[ -1.70, -0.82]
+tgt  0 prim  66 vehicle#aileron_r            tris    582 frac_out  1.00 x[ -7.47, -4.50] y[-0.34, 0.06] z[ -1.27, -0.42]
+tgt  0 prim  67 vehicle#gear_r2              tris     72 frac_out  1.00 x[ -1.24, -1.18] y[-0.92,-0.26] z[  0.17,  0.21]
+tgt  0 prim  68 vehicle#gear_r1              tris    946 frac_out  1.00 x[ -2.28, -0.93] y[-0.79,-0.33] z[  0.21,  1.04]
+tgt  0 prim  69 vehicle#gear_r               tris    196 frac_out  1.00 x[ -1.23, -0.94] y[-0.76,-0.58] z[  0.58,  0.69]
+tgt  0 prim  70 vehicle#wheel_r              tris   2798 frac_out  1.00 x[ -1.36, -0.59] y[-0.67,-0.26] z[  0.27,  1.05]
+tgt  0 prim  71 vehicle#tail                 tris   3892 frac_out  1.00 x[ -2.52,  2.52] y[-0.39, 2.08] z[ -6.98, -4.65]
+tgt  0 prim  73 vehicle#rudder               tris   1728 frac_out  1.00 x[ -0.16,  0.16] y[ 0.06, 2.13] z[ -7.53, -6.75]
+tgt  0 prim  75 vehicle#elevator0            tris    568 frac_out  1.00 x[  0.36,  2.68] y[ 0.62, 0.75] z[ -6.84, -5.92]
+tgt  0 prim  76 vehicle#elevator1            tris    568 frac_out  1.00 x[ -2.68, -0.36] y[ 0.62, 0.75] z[ -6.84, -5.92]
+tgt  0 prim  77 vehicle#gear_c               tris    388 frac_out  1.00 x[ -0.09,  0.09] y[-0.36, 0.04] z[ -6.42, -6.20]
+tgt  0 prim  78 vehicle#wheel_c              tris   1088 frac_out  1.00 x[ -0.08,  0.08] y[-0.55,-0.15] z[ -6.60, -6.20]
+tgt  1 prim  17 vehicle#turret1              tris    308 frac_out  1.00 x[ -0.03,  0.03] y[ 0.79, 0.95] z[ -2.36, -2.27]
+tgt  1 prim  18 vehicle#gun1                 tris    732 frac_out  1.00 x[ -0.05,  0.05] y[ 0.92, 0.99] z[ -2.49, -2.17]
+tgt  1 prim  21 vehicle#blister1             tris    644 frac_out  0.99 x[ -0.44,  0.44] y[ 0.70, 1.29] z[  0.09,  1.02]
+tgt  1 prim  43 vehicle#fuse                 tris  21844 frac_out  1.00 x[ -0.67,  0.67] y[-0.65, 1.31] z[ -3.06,  1.80]
+tgt  1 prim  44 vehicle#fuse                 tris   2806 frac_out  1.00 x[ -0.55,  0.65] y[-0.35, 1.27] z[ -1.40,  1.80]
+tgt  1 prim  46 vehicle#turret2              tris    308 frac_out  1.00 x[ -0.03,  0.03] y[-0.63,-0.48] z[ -4.32, -4.21]
+tgt  1 prim  47 vehicle#gun2                 tris    732 frac_out  1.00 x[ -0.05,  0.05] y[-0.51,-0.44] z[ -4.48, -4.16]
+tgt  2 prim  19 vehicle#gun1                 tris   2922 frac_out  1.00 x[ -0.13,  0.08] y[ 0.85, 1.14] z[ -3.00, -1.97]
+tgt  2 prim  48 vehicle#gun2                 tris   2922 frac_out  1.00 x[ -0.13,  0.08] y[-0.58,-0.29] z[ -4.99, -3.96]
+tgt  3 prim  37 vehicle#engine1              tris  21844 frac_out  1.00 x[ -0.70,  0.70] y[-0.70, 0.70] z[  2.14,  3.68]
+tgt  3 prim  38 vehicle#engine1              tris    884 frac_out  1.00 x[  0.01,  0.46] y[-0.15, 0.67] z[  2.77,  3.41]
+tgt  4 prim  42 vehicle#fuse                 tris   8062 frac_out  1.00 x[ -0.65,  0.65] y[-0.95, 1.02] z[ -4.65, -2.51]
+tgt  4 prim  51 vehicle#wing_l               tris    660 frac_out  1.00 x[  2.05,  7.36] y[-0.65, 0.09] z[ -1.18,  1.18]
+tgt  4 prim  62 vehicle#wing_r               tris    660 frac_out  1.00 x[ -7.36, -2.05] y[-0.65, 0.09] z[ -1.18,  1.18]
+tgt  4 prim  72 vehicle#tail                 tris   3864 frac_out  1.00 x[ -0.46,  0.46] y[-0.38, 0.88] z[ -5.63, -4.65]
+
+== ray probe: nearest hit from above/below, beauty-visible? ==
+prim   0 (vehicle#hatch1      ) from ABOVE: nearest = prim  43 vehicle#fuse         t= 48.39  beauty shows it: NO -- CULLED, user sees the FAR side instead
+prim   0 (vehicle#hatch1      ) from BELOW: nearest = prim   0 vehicle#hatch1       t= 49.97  beauty shows it: NO -- CULLED, user sees the FAR side instead
+prim   1 (vehicle#flap9_r     ) from ABOVE: nearest = prim  61 vehicle#wing_r       t= 49.95  beauty shows it: NO -- CULLED, user sees the FAR side instead
+prim   1 (vehicle#flap9_r     ) from BELOW: nearest = prim  65 vehicle#flap1_r      t= 49.95  beauty shows it: NO -- CULLED, user sees the FAR side instead
+prim   2 (vehicle#flap8_r     ) from ABOVE: nearest = prim  61 vehicle#wing_r       t= 49.93  beauty shows it: NO -- CULLED, user sees the FAR side instead
+prim   2 (vehicle#flap8_r     ) from BELOW: nearest = prim  65 vehicle#flap1_r      t= 49.96  beauty shows it: NO -- CULLED, user sees the FAR side instead
+prim   3 (vehicle#flap3_r     ) from ABOVE: nearest = prim  40 vehicle#fuse         t= 49.91  beauty shows it: NO -- CULLED, user sees the FAR side instead
+prim   3 (vehicle#flap3_r     ) from BELOW: nearest = prim  60 vehicle#flap_r       t= 49.94  beauty shows it: NO -- CULLED, user sees the FAR side instead
+prim   4 (vehicle#flap2_r     ) from ABOVE: nearest = prim  40 vehicle#fuse         t= 49.88  beauty shows it: NO -- CULLED, user sees the FAR side instead
+prim   4 (vehicle#flap2_r     ) from BELOW: nearest = prim  60 vehicle#flap_r       t= 49.95  beauty shows it: NO -- CULLED, user sees the FAR side instead
+prim   5 (vehicle#flap5_r     ) from ABOVE: nearest = prim  40 vehicle#fuse         t= 49.93  beauty shows it: NO -- CULLED, user sees the FAR side instead
+prim   5 (vehicle#flap5_r     ) from BELOW: nearest = prim  60 vehicle#flap_r       t= 49.95  beauty shows it: NO -- CULLED, user sees the FAR side instead
+prim   6 (vehicle#flap4_r     ) from ABOVE: nearest = prim  40 vehicle#fuse         t= 49.90  beauty shows it: NO -- CULLED, user sees the FAR side instead
+prim   6 (vehicle#flap4_r     ) from BELOW: nearest = prim  60 vehicle#flap_r       t= 49.96  beauty shows it: NO -- CULLED, user sees the FAR side instead
+prim   7 (vehicle#flap7_r     ) from ABOVE: nearest = prim  61 vehicle#wing_r       t= 49.93  beauty shows it: NO -- CULLED, user sees the FAR side instead
+prim   7 (vehicle#flap7_r     ) from BELOW: nearest = prim  65 vehicle#flap1_r      t= 49.95  beauty shows it: NO -- CULLED, user sees the FAR side instead
+prim   8 (vehicle#flap6_r     ) from ABOVE: nearest = prim  61 vehicle#wing_r       t= 49.90  beauty shows it: NO -- CULLED, user sees the FAR side instead
+prim   8 (vehicle#flap6_r     ) from BELOW: nearest = prim  65 vehicle#flap1_r      t= 49.97  beauty shows it: NO -- CULLED, user sees the FAR side instead
+prim   9 (vehicle#flap3_l     ) from ABOVE: nearest = prim  40 vehicle#fuse         t= 49.91  beauty shows it: NO -- CULLED, user sees the FAR side instead
+prim   9 (vehicle#flap3_l     ) from BELOW: nearest = prim  49 vehicle#flap_l       t= 49.94  beauty shows it: NO -- CULLED, user sees the FAR side instead
+prim  10 (vehicle#flap2_l     ) from ABOVE: nearest = prim  40 vehicle#fuse         t= 49.88  beauty shows it: NO -- CULLED, user sees the FAR side instead
+prim  10 (vehicle#flap2_l     ) from BELOW: nearest = prim  49 vehicle#flap_l       t= 49.95  beauty shows it: NO -- CULLED, user sees the FAR side instead
+prim  11 (vehicle#flap5_l     ) from ABOVE: nearest = prim  40 vehicle#fuse         t= 49.93  beauty shows it: NO -- CULLED, user sees the FAR side instead
+prim  11 (vehicle#flap5_l     ) from BELOW: nearest = prim  49 vehicle#flap_l       t= 49.95  beauty shows it: NO -- CULLED, user sees the FAR side instead
+prim  12 (vehicle#flap4_l     ) from ABOVE: nearest = prim  40 vehicle#fuse         t= 49.90  beauty shows it: NO -- CULLED, user sees the FAR side instead
+prim  12 (vehicle#flap4_l     ) from BELOW: nearest = prim  49 vehicle#flap_l       t= 49.96  beauty shows it: NO -- CULLED, user sees the FAR side instead
+prim  13 (vehicle#flap7_l     ) from ABOVE: nearest = prim  50 vehicle#wing_l       t= 49.93  beauty shows it: NO -- CULLED, user sees the FAR side instead
+prim  13 (vehicle#flap7_l     ) from BELOW: nearest = prim  54 vehicle#flap1_l      t= 49.95  beauty shows it: NO -- CULLED, user sees the FAR side instead
+prim  14 (vehicle#flap6_l     ) from ABOVE: nearest = prim  50 vehicle#wing_l       t= 49.90  beauty shows it: NO -- CULLED, user sees the FAR side instead
+prim  14 (vehicle#flap6_l     ) from BELOW: nearest = prim  54 vehicle#flap1_l      t= 49.97  beauty shows it: NO -- CULLED, user sees the FAR side instead
+prim  15 (vehicle#flap9_l     ) from ABOVE: nearest = prim  50 vehicle#wing_l       t= 49.95  beauty shows it: NO -- CULLED, user sees the FAR side instead
+prim  15 (vehicle#flap9_l     ) from BELOW: nearest = prim  54 vehicle#flap1_l      t= 49.95  beauty shows it: NO -- CULLED, user sees the FAR side instead
+prim  16 (vehicle#flap8_l     ) from ABOVE: nearest = prim  50 vehicle#wing_l       t= 49.93  beauty shows it: NO -- CULLED, user sees the FAR side instead
+prim  16 (vehicle#flap8_l     ) from BELOW: nearest = prim  54 vehicle#flap1_l      t= 49.96  beauty shows it: NO -- CULLED, user sees the FAR side instead
+prim  20 (vehicle#blister1    ) from ABOVE: nearest = prim  20 vehicle#blister1     t= 49.70  beauty shows it: NO -- CULLED, user sees the FAR side instead
+prim  20 (vehicle#blister1    ) from BELOW: nearest = prim  40 vehicle#fuse         t= 48.08  beauty shows it: NO -- CULLED, user sees the FAR side instead
+prim  23 (vehicle#hatch2      ) from ABOVE: nearest = prim  43 vehicle#fuse         t= 48.39  beauty shows it: NO -- CULLED, user sees the FAR side instead
+prim  23 (vehicle#hatch2      ) from BELOW: nearest = prim  23 vehicle#hatch2       t= 49.97  beauty shows it: NO -- CULLED, user sees the FAR side instead
+prim  24 (vehicle#radiator1_7 ) from ABOVE: nearest = prim  24 vehicle#radiator1_7  t= 49.96  beauty shows it: NO -- CULLED, user sees the FAR side instead
+prim  24 (vehicle#radiator1_7 ) from BELOW: nearest = prim  28 vehicle#radiator1_11 t= 48.74  beauty shows it: NO -- CULLED, user sees the FAR side instead
+prim  25 (vehicle#radiator1_8 ) from ABOVE: nearest = prim  25 vehicle#radiator1_8  t= 49.93  beauty shows it: NO -- CULLED, user sees the FAR side instead
+prim  25 (vehicle#radiator1_8 ) from BELOW: nearest = prim  28 vehicle#radiator1_11 t= 49.24  beauty shows it: NO -- CULLED, user sees the FAR side instead
+prim  26 (vehicle#radiator1_9 ) from ABOVE: nearest = prim  26 vehicle#radiator1_9  t= 49.83  beauty shows it: NO -- CULLED, user sees the FAR side instead
+prim  26 (vehicle#radiator1_9 ) from BELOW: nearest = prim  27 vehicle#radiator1_10 t= 49.76  beauty shows it: NO -- CULLED, user sees the FAR side instead
+prim  27 (vehicle#radiator1_10) from ABOVE: nearest = prim  25 vehicle#radiator1_8  t= 49.37  beauty shows it: NO -- CULLED, user sees the FAR side instead
+prim  27 (vehicle#radiator1_10) from BELOW: nearest = prim  27 vehicle#radiator1_10 t= 49.90  beauty shows it: NO -- CULLED, user sees the FAR side instead
+prim  28 (vehicle#radiator1_11) from ABOVE: nearest = prim  24 vehicle#radiator1_7  t= 48.88  beauty shows it: NO -- CULLED, user sees the FAR side instead
+prim  28 (vehicle#radiator1_11) from BELOW: nearest = prim  28 vehicle#radiator1_11 t= 49.92  beauty shows it: NO -- CULLED, user sees the FAR side instead
+prim  29 (vehicle#radiator1_12) from ABOVE: nearest = prim  41 vehicle#fuse         t= 48.48  beauty shows it: NO -- CULLED, user sees the FAR side instead
+prim  29 (vehicle#radiator1_12) from BELOW: nearest = prim  29 vehicle#radiator1_12 t= 49.98  beauty shows it: NO -- CULLED, user sees the FAR side instead
+prim  30 (vehicle#pilons_bombs) from ABOVE: nearest = prim  43 vehicle#fuse         t= 49.33  beauty shows it: NO -- CULLED, user sees the FAR side instead
+prim  30 (vehicle#pilons_bombs) from BELOW: nearest = prim  30 vehicle#pilons_bombs t= 49.96  beauty shows it: NO -- CULLED, user sees the FAR side instead
+prim  31 (vehicle#radiator1_6 ) from ABOVE: nearest = prim  31 vehicle#radiator1_6  t= 49.96  beauty shows it: NO -- CULLED, user sees the FAR side instead
+prim  31 (vehicle#radiator1_6 ) from BELOW: nearest = prim  35 vehicle#radiator1_2  t= 48.74  beauty shows it: NO -- CULLED, user sees the FAR side instead
+prim  32 (vehicle#radiator1_5 ) from ABOVE: nearest = prim  32 vehicle#radiator1_5  t= 49.93  beauty shows it: NO -- CULLED, user sees the FAR side instead
+prim  32 (vehicle#radiator1_5 ) from BELOW: nearest = prim  35 vehicle#radiator1_2  t= 49.24  beauty shows it: NO -- CULLED, user sees the FAR side instead
+prim  33 (vehicle#radiator1_4 ) from ABOVE: nearest = prim  33 vehicle#radiator1_4  t= 49.83  beauty shows it: NO -- CULLED, user sees the FAR side instead
+prim  33 (vehicle#radiator1_4 ) from BELOW: nearest = prim  34 vehicle#radiator1_3  t= 49.76  beauty shows it: NO -- CULLED, user sees the FAR side instead
+prim  34 (vehicle#radiator1_3 ) from ABOVE: nearest = prim  32 vehicle#radiator1_5  t= 49.37  beauty shows it: NO -- CULLED, user sees the FAR side instead
+prim  34 (vehicle#radiator1_3 ) from BELOW: nearest = prim  34 vehicle#radiator1_3  t= 49.90  beauty shows it: NO -- CULLED, user sees the FAR side instead
+prim  35 (vehicle#radiator1_2 ) from ABOVE: nearest = prim  31 vehicle#radiator1_6  t= 48.88  beauty shows it: NO -- CULLED, user sees the FAR side instead
+prim  35 (vehicle#radiator1_2 ) from BELOW: nearest = prim  35 vehicle#radiator1_2  t= 49.92  beauty shows it: NO -- CULLED, user sees the FAR side instead
+prim  36 (vehicle#radiator1_1 ) from ABOVE: nearest = prim  41 vehicle#fuse         t= 48.48  beauty shows it: NO -- CULLED, user sees the FAR side instead
+prim  36 (vehicle#radiator1_1 ) from BELOW: nearest = prim  36 vehicle#radiator1_1  t= 49.98  beauty shows it: NO -- CULLED, user sees the FAR side instead
+prim  39 (vehicle#prop01_1    ) from ABOVE: nearest = prim  39 vehicle#prop01_1     t= 50.30  beauty shows it: NO -- CULLED, user sees the FAR side instead
+prim  39 (vehicle#prop01_1    ) from BELOW: nearest = prim  39 vehicle#prop01_1     t= 49.44  beauty shows it: NO -- CULLED, user sees the FAR side instead
+prim  40 (vehicle#fuse        ) from ABOVE: nearest = prim  43 vehicle#fuse         t= 49.42  beauty shows it: NO -- CULLED, user sees the FAR side instead
+prim  40 (vehicle#fuse        ) from BELOW: nearest = prim  23 vehicle#hatch2       t= 48.90  beauty shows it: NO -- CULLED, user sees the FAR side instead
+prim  41 (vehicle#fuse        ) from ABOVE: nearest = prim  40 vehicle#fuse         t= 49.14  beauty shows it: NO -- CULLED, user sees the FAR side instead
+prim  41 (vehicle#fuse        ) from BELOW: nearest = prim  40 vehicle#fuse         t= 49.18  beauty shows it: NO -- CULLED, user sees the FAR side instead
+prim  49 (vehicle#flap_l      ) from ABOVE: nearest = prim  40 vehicle#fuse         t= 49.88  beauty shows it: NO -- CULLED, user sees the FAR side instead
+prim  49 (vehicle#flap_l      ) from BELOW: nearest = prim  49 vehicle#flap_l       t= 50.00  beauty shows it: NO -- CULLED, user sees the FAR side instead
+prim  50 (vehicle#wing_l      ) from ABOVE: nearest = prim  50 vehicle#wing_l       t= 49.73  beauty shows it: NO -- CULLED, user sees the FAR side instead
+prim  50 (vehicle#wing_l      ) from BELOW: nearest = prim  50 vehicle#wing_l       t= 49.92  beauty shows it: NO -- CULLED, user sees the FAR side instead
+prim  54 (vehicle#flap1_l     ) from ABOVE: nearest = prim  50 vehicle#wing_l       t= 49.91  beauty shows it: NO -- CULLED, user sees the FAR side instead
+prim  54 (vehicle#flap1_l     ) from BELOW: nearest = prim  54 vehicle#flap1_l      t= 50.00  beauty shows it: NO -- CULLED, user sees the FAR side instead
+prim  55 (vehicle#aileron_l   ) from ABOVE: nearest = prim  55 vehicle#aileron_l    t= 49.96  beauty shows it: NO -- CULLED, user sees the FAR side instead
+prim  55 (vehicle#aileron_l   ) from BELOW: nearest = prim  55 vehicle#aileron_l    t= 49.97  beauty shows it: NO -- CULLED, user sees the FAR side instead
+prim  56 (vehicle#gear_l2     ) from ABOVE: nearest = prim  40 vehicle#fuse         t= 49.66  beauty shows it: NO -- CULLED, user sees the FAR side instead
+prim  56 (vehicle#gear_l2     ) from BELOW: nearest = prim  56 vehicle#gear_l2      t= 49.85  beauty shows it: NO -- CULLED, user sees the FAR side instead
+prim  57 (vehicle#gear_l1     ) from ABOVE: nearest = prim  40 vehicle#fuse         t= 49.65  beauty shows it: NO -- CULLED, user sees the FAR side instead
+prim  57 (vehicle#gear_l1     ) from BELOW: nearest = prim  57 vehicle#gear_l1      t= 49.84  beauty shows it: NO -- CULLED, user sees the FAR side instead
+prim  58 (vehicle#gear_l      ) from ABOVE: nearest = prim  40 vehicle#fuse         t= 49.58  beauty shows it: NO -- CULLED, user sees the FAR side instead
+prim  58 (vehicle#gear_l      ) from BELOW: nearest = prim  57 vehicle#gear_l1      t= 49.90  beauty shows it: NO -- CULLED, user sees the FAR side instead
+prim  59 (vehicle#wheel_l     ) from ABOVE: nearest = prim  40 vehicle#fuse         t= 49.79  beauty shows it: NO -- CULLED, user sees the FAR side instead
+prim  59 (vehicle#wheel_l     ) from BELOW: nearest = prim  57 vehicle#gear_l1      t= 49.68  beauty shows it: NO -- CULLED, user sees the FAR side instead
+prim  60 (vehicle#flap_r      ) from ABOVE: nearest = prim  40 vehicle#fuse         t= 49.88  beauty shows it: NO -- CULLED, user sees the FAR side instead
+prim  60 (vehicle#flap_r      ) from BELOW: nearest = prim  60 vehicle#flap_r       t= 50.00  beauty shows it: NO -- CULLED, user sees the FAR side instead
+prim  61 (vehicle#wing_r      ) from ABOVE: nearest = prim  61 vehicle#wing_r       t= 49.77  beauty shows it: NO -- CULLED, user sees the FAR side instead
+prim  61 (vehicle#wing_r      ) from BELOW: nearest = prim  61 vehicle#wing_r       t= 49.94  beauty shows it: NO -- CULLED, user sees the FAR side instead
+prim  65 (vehicle#flap1_r     ) from ABOVE: nearest = prim  61 vehicle#wing_r       t= 49.91  beauty shows it: NO -- CULLED, user sees the FAR side instead
+prim  65 (vehicle#flap1_r     ) from BELOW: nearest = prim  65 vehicle#flap1_r      t= 50.00  beauty shows it: NO -- CULLED, user sees the FAR side instead
+prim  66 (vehicle#aileron_r   ) from ABOVE: nearest = prim  66 vehicle#aileron_r    t= 49.96  beauty shows it: NO -- CULLED, user sees the FAR side instead
+prim  66 (vehicle#aileron_r   ) from BELOW: nearest = prim  66 vehicle#aileron_r    t= 49.97  beauty shows it: NO -- CULLED, user sees the FAR side instead
+prim  67 (vehicle#gear_r2     ) from ABOVE: nearest = prim  40 vehicle#fuse         t= 49.66  beauty shows it: NO -- CULLED, user sees the FAR side instead
+prim  67 (vehicle#gear_r2     ) from BELOW: nearest = prim  67 vehicle#gear_r2      t= 49.85  beauty shows it: NO -- CULLED, user sees the FAR side instead
+prim  68 (vehicle#gear_r1     ) from ABOVE: nearest = prim  40 vehicle#fuse         t= 49.65  beauty shows it: NO -- CULLED, user sees the FAR side instead
+prim  68 (vehicle#gear_r1     ) from BELOW: nearest = prim  68 vehicle#gear_r1      t= 49.84  beauty shows it: NO -- CULLED, user sees the FAR side instead
+prim  69 (vehicle#gear_r      ) from ABOVE: nearest = prim  40 vehicle#fuse         t= 49.58  beauty shows it: NO -- CULLED, user sees the FAR side instead
+prim  69 (vehicle#gear_r      ) from BELOW: nearest = prim  68 vehicle#gear_r1      t= 49.90  beauty shows it: NO -- CULLED, user sees the FAR side instead
+prim  70 (vehicle#wheel_r     ) from ABOVE: nearest = prim  40 vehicle#fuse         t= 49.79  beauty shows it: NO -- CULLED, user sees the FAR side instead
+prim  70 (vehicle#wheel_r     ) from BELOW: nearest = prim  68 vehicle#gear_r1      t= 49.68  beauty shows it: NO -- CULLED, user sees the FAR side instead
+prim  71 (vehicle#tail        ) from ABOVE: nearest = prim  71 vehicle#tail         t= 50.06  beauty shows it: NO -- CULLED, user sees the FAR side instead
+prim  71 (vehicle#tail        ) from BELOW: nearest = prim  71 vehicle#tail         t= 48.97  beauty shows it: NO -- CULLED, user sees the FAR side instead
+prim  73 (vehicle#rudder      ) from ABOVE: nearest = prim  73 vehicle#rudder       t= 49.02  beauty shows it: NO -- CULLED, user sees the FAR side instead
+prim  73 (vehicle#rudder      ) from BELOW: nearest = prim  73 vehicle#rudder       t= 49.01  beauty shows it: NO -- CULLED, user sees the FAR side instead
+prim  75 (vehicle#elevator0   ) from ABOVE: nearest = prim  75 vehicle#elevator0    t= 49.96  beauty shows it: NO -- CULLED, user sees the FAR side instead
+prim  75 (vehicle#elevator0   ) from BELOW: nearest = prim  75 vehicle#elevator0    t= 49.97  beauty shows it: NO -- CULLED, user sees the FAR side instead
+prim  76 (vehicle#elevator1   ) from ABOVE: nearest = prim  76 vehicle#elevator1    t= 49.96  beauty shows it: NO -- CULLED, user sees the FAR side instead
+prim  76 (vehicle#elevator1   ) from BELOW: nearest = prim  76 vehicle#elevator1    t= 49.97  beauty shows it: NO -- CULLED, user sees the FAR side instead
+prim  77 (vehicle#gear_c      ) from ABOVE: nearest = prim  71 vehicle#tail         t= 48.62  beauty shows it: NO -- CULLED, user sees the FAR side instead
+prim  77 (vehicle#gear_c      ) from BELOW: nearest = prim  78 vehicle#wheel_c      t= 49.63  beauty shows it: NO -- CULLED, user sees the FAR side instead
+prim  78 (vehicle#wheel_c     ) from ABOVE: nearest = prim  71 vehicle#tail         t= 48.23  beauty shows it: NO -- CULLED, user sees the FAR side instead
+prim  78 (vehicle#wheel_c     ) from BELOW: nearest = prim  78 vehicle#wheel_c      t= 49.80  beauty shows it: NO -- CULLED, user sees the FAR side instead
+prim  17 (vehicle#turret1     ) from ABOVE: nearest = prim  19 vehicle#gun1         t= 49.83  beauty shows it: NO -- CULLED, user sees the FAR side instead
+prim  17 (vehicle#turret1     ) from BELOW: nearest = prim  40 vehicle#fuse         t= 48.37  beauty shows it: NO -- CULLED, user sees the FAR side instead
+prim  18 (vehicle#gun1        ) from ABOVE: nearest = prim  19 vehicle#gun1         t= 49.91  beauty shows it: NO -- CULLED, user sees the FAR side instead
+prim  18 (vehicle#gun1        ) from BELOW: nearest = prim  40 vehicle#fuse         t= 48.28  beauty shows it: NO -- CULLED, user sees the FAR side instead
+prim  21 (vehicle#blister1    ) from ABOVE: nearest = prim  20 vehicle#blister1     t= 49.70  beauty shows it: NO -- CULLED, user sees the FAR side instead
+prim  21 (vehicle#blister1    ) from BELOW: nearest = prim  40 vehicle#fuse         t= 48.08  beauty shows it: NO -- CULLED, user sees the FAR side instead
+prim  43 (vehicle#fuse        ) from ABOVE: nearest = prim  43 vehicle#fuse         t= 49.57  beauty shows it: NO -- CULLED, user sees the FAR side instead
+prim  43 (vehicle#fuse        ) from BELOW: nearest = prim  23 vehicle#hatch2       t= 48.75  beauty shows it: NO -- CULLED, user sees the FAR side instead
+prim  44 (vehicle#fuse        ) from ABOVE: nearest = prim  43 vehicle#fuse         t= 49.25  beauty shows it: NO -- CULLED, user sees the FAR side instead
+prim  44 (vehicle#fuse        ) from BELOW: nearest = prim  40 vehicle#fuse         t= 48.62  beauty shows it: NO -- CULLED, user sees the FAR side instead
+prim  46 (vehicle#turret2     ) from ABOVE: nearest = prim  40 vehicle#fuse         t= 48.52  beauty shows it: NO -- CULLED, user sees the FAR side instead
+prim  46 (vehicle#turret2     ) from BELOW: nearest = prim  40 vehicle#fuse         t= 49.69  beauty shows it: NO -- CULLED, user sees the FAR side instead
+prim  47 (vehicle#gun2        ) from ABOVE: nearest = prim  40 vehicle#fuse         t= 48.61  beauty shows it: NO -- CULLED, user sees the FAR side instead
+prim  47 (vehicle#gun2        ) from BELOW: nearest = prim  40 vehicle#fuse         t= 49.58  beauty shows it: NO -- CULLED, user sees the FAR side instead
+prim  19 (vehicle#gun1        ) from ABOVE: nearest = prim  18 vehicle#gun1         t= 50.04  beauty shows it: NO -- CULLED, user sees the FAR side instead
+prim  19 (vehicle#gun1        ) from BELOW: nearest = prim  40 vehicle#fuse         t= 48.27  beauty shows it: NO -- CULLED, user sees the FAR side instead
+prim  48 (vehicle#gun2        ) from ABOVE: nearest = prim  40 vehicle#fuse         t= 48.44  beauty shows it: NO -- CULLED, user sees the FAR side instead
+prim  48 (vehicle#gun2        ) from BELOW: nearest = prim  47 vehicle#gun2         t= 49.94  beauty shows it: NO -- CULLED, user sees the FAR side instead
+prim  37 (vehicle#engine1     ) from ABOVE: nearest = prim  40 vehicle#fuse         t= 49.15  beauty shows it: NO -- CULLED, user sees the FAR side instead
+prim  37 (vehicle#engine1     ) from BELOW: nearest = prim  40 vehicle#fuse         t= 49.17  beauty shows it: NO -- CULLED, user sees the FAR side instead
+prim  38 (vehicle#engine1     ) from ABOVE: nearest = prim  41 vehicle#fuse         t= 49.42  beauty shows it: NO -- CULLED, user sees the FAR side instead
+prim  38 (vehicle#engine1     ) from BELOW: nearest = prim  40 vehicle#fuse         t= 48.99  beauty shows it: NO -- CULLED, user sees the FAR side instead
+prim  42 (vehicle#fuse        ) from ABOVE: nearest = prim  40 vehicle#fuse         t= 49.06  beauty shows it: NO -- CULLED, user sees the FAR side instead
+prim  42 (vehicle#fuse        ) from BELOW: nearest = prim  40 vehicle#fuse         t= 49.41  beauty shows it: NO -- CULLED, user sees the FAR side instead
+prim  51 (vehicle#wing_l      ) from ABOVE: nearest = prim  50 vehicle#wing_l       t= 49.76  beauty shows it: NO -- CULLED, user sees the FAR side instead
+prim  51 (vehicle#wing_l      ) from BELOW: nearest = prim  50 vehicle#wing_l       t= 49.90  beauty shows it: NO -- CULLED, user sees the FAR side instead
+prim  62 (vehicle#wing_r      ) from ABOVE: nearest = prim  61 vehicle#wing_r       t= 49.76  beauty shows it: NO -- CULLED, user sees the FAR side instead
+prim  62 (vehicle#wing_r      ) from BELOW: nearest = prim  61 vehicle#wing_r       t= 49.90  beauty shows it: NO -- CULLED, user sees the FAR side instead
+prim  72 (vehicle#tail        ) from ABOVE: nearest = prim  71 vehicle#tail         t= 49.40  beauty shows it: NO -- CULLED, user sees the FAR side instead
+prim  72 (vehicle#tail        ) from BELOW: nearest = prim  71 vehicle#tail         t= 49.44  beauty shows it: NO -- CULLED, user sees the FAR side instead
+
+== UV texel sharing (512x512 raster of each target, prim pairs) ==
+target  0 (): covered 202619/262144 texels (77.3%), shared by 2+ prims 12912 (6.4% of covered)
+target  1 (): covered 157238/262144 texels (60.0%), shared by 2+ prims 1370 (0.9% of covered)
+target  2 (): covered 207393/262144 texels (79.1%), shared by 2+ prims 207393 (100.0% of covered)
+target  3 (): covered 172286/262144 texels (65.7%), shared by 2+ prims 66932 (38.8% of covered)
+target  4 (): covered 123714/262144 texels (47.2%), shared by 2+ prims 67411 (54.5% of covered)

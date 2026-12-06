@@ -29,6 +29,11 @@ for t in $targets; do
     spike2) out=build/spike2.exe; srcs="tests/spike2_roundtrip.cpp $GFX $MODEL $STB src/tex/ts_encode.cpp src/tex/ts_rgbcx.cpp" ;;
     spike3) out=build/spike3.exe; srcs="tests/spike3_dds.cpp $STB src/tex/ts_encode.cpp src/tex/ts_rgbcx.cpp" ;;
     spike4) out=build/spike4.exe; srcs="tests/spike4_ownership.cpp $GFX $MODEL $STB src/tex/ts_encode.cpp src/tex/ts_rgbcx.cpp" ;;
+    # Diagnostics, opt-in: `bash build.sh probe_winding` / `probe_cull`. CPU-only winding
+    # audit of any loadable model, and the empirical D3D front-face convention check that
+    # located bug #15 (beauty pass rendering spec-wound models inside-out).
+    probe_winding) out=build/probe_winding.exe; srcs="tests/probe_winding.cpp $MODEL $STB" ;;
+    probe_cull)    out=build/probe_cull.exe;    srcs="tests/probe_cull.cpp $GFX" ;;
     app)    out=build/thunderskin.exe
             srcs="src/app/ts_app.cpp src/app/ts_window.cpp src/app/ts_locale.cpp src/gfx/ts_view.cpp src/gfx/ts_d3d.cpp src/gfx/ts_nk_d3d11.cpp src/paint/ts_paint.cpp src/paint/ts_bvh.cpp src/wt/ts_wt.cpp src/tex/ts_encode.cpp src/tex/ts_rgbcx.cpp $MODEL $STB src/tex/ts_stbw.cpp" ;;
     *)      echo "unknown target: $t"; rc=1; continue ;;

@@ -276,7 +276,18 @@ void view_render(View* v, const Camera* cam, ID3D11RenderTargetView* rtv, u32 w,
 
     PassState ps;
     ZeroMemory(&ps, sizeof(ps));
-    ps.rs = g->rsCull;            // beauty pass: geometry winding verified consistent (spike1)
+    // CULL_NONE is mandatory here too, not only in the paint passes (measured 2026-12,
+    // bug #15): makeRS leaves FrontCounterClockwise=FALSE, so D3D treats CLOCKWISE-on-screen
+    // as the front face, while glTF/OBJ wind CCW around the outward normal (probe_winding:
+    // 129824/129839 V-12D tris, 119225/119225 Sherman OBJ tris agree with their normals).
+    // Under CULL_BACK every spec-wound face is culled from its own outside: the model
+    // renders inside-out (screenshots showed wing rib interiors instead of wing skin), and
+    // because BVH picking is two-sided the stroke lands on the near face the user never
+    // sees -- the reported "clicked outside, painted inside". probe_cull proves the
+    // convention on this driver: rsCull draws 0 px of a spec-front triangle, rsNoCull 465.
+    // With CULL_NONE the depth test shows the nearest surface from either side, which is
+    // exactly what picking hits: what you see is what you paint.
+    ps.rs = g->rsNoCull;
     ps.bs = g->blendNormal;
     ps.ds = g->dsTestLess;        // nearest triangle wins; the airframe is opaque
     ps.vsConst = cb;

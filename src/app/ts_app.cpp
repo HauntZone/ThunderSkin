@@ -763,6 +763,31 @@ int main(int argc, char** argv) {
                    100.0 * changed / (res * res));
             if (changed <= 100) fails++;
 
+            // What-you-click-is-what-you-see lock (bug #15): render one frame from this same
+            // camera and sample the pixel the stroke was aimed at. Under back-face culling
+            // the picked near face was culled, so this pixel showed the far-side interior
+            // while the stroke wrote millions of texels nobody could see. Texel-level
+            // assertions alone cannot catch that class of bug.
+            {
+                Texture off;
+                if (tex_create_fmt(&gfx, &off, a.width, a.height, DXGI_FORMAT_R8G8B8A8_UNORM, true, false)) {
+                    view_render(&view, &cam, off.rtv, off.w, off.h);
+                    gfx_end(&gfx);
+                    u8* shot = (u8*)malloc((size_t)off.w * off.h * 4);
+                    if (shot && tex_readback_rgba8(&gfx, &off, shot)) {
+                        const u8* p = shot + ((size_t)(off.h / 2) * off.w + off.w / 2) * 4;
+                        bool redSeen = p[0] > 90 && p[1] < 60 && p[2] < 60;
+                        ts_log(redSeen ? TS_LOG_INFO : TS_LOG_ERROR,
+                               "stroke visible at the picked pixel: rgb(%u,%u,%u)%s",
+                               p[0], p[1], p[2],
+                               redSeen ? "" : " -- beauty shows a different face than picking hits");
+                        if (!redSeen) fails++;
+                    }
+                    free(shot);
+                    tex_destroy(&gfx, &off);
+                }
+            }
+
             // Undo must restore byte-exactly -- that is the non-destructive promise.
             painter_undo(&pn);
             painter_readback(&pn, tp.target, after);
