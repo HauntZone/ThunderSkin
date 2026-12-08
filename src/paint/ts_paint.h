@@ -21,6 +21,7 @@
 #include "ts_bvh.h"
 
 #define TS_MAX_CUSTOM_DECALS 8
+#define TS_MAX_LAYERS 8       // user paint layers per target (PS-style stack, bottom=0)
 
 enum TsBlend { TS_BLEND_NORMAL = 0, TS_BLEND_MULTIPLY, TS_BLEND_ADD, TS_BLEND_SCREEN, TS_BLEND_COUNT };
 
@@ -60,7 +61,15 @@ struct TargetPaint {
                                 // more texels to land on -- the fix for "the stamp is
                                 // pixel-starved" when the footprint exceeds the source.
     Texture  base;        // imported diffuse, never modified
-    Texture  paint;       // colour strokes accumulate here
+    // PS-style layer stack for colour strokes: stamps accumulate into the ACTIVE layer
+    // with straight-alpha over; the composite folds them bottom-up with per-layer
+    // opacity/visibility. Mask and decal stay single-purpose layers (in War Thunder the
+    // albedo alpha IS the camouflage mask, so mask is not a user layer).
+    Texture  layer[TS_MAX_LAYERS];
+    u32      layerCount;
+    i32      activeLayer;
+    f32      layerOpacity[TS_MAX_LAYERS];
+    bool     layerVisible[TS_MAX_LAYERS];
     Texture  paintMask;   // mask strokes: in War Thunder the albedo alpha IS the
                           // camouflage mask, so it needs its own layer rather than
                           // sharing one with colour
@@ -74,6 +83,20 @@ struct TargetPaint {
     bool     ready;
     bool     dirty;       // any stroke/camo/decal wrote here; an untouched target keeps
                           // the byte-identical export promise even at supersample K>1
+
+    // --- stroke amortisation (ts_paint.cpp) ---------------------------------
+    // The ownership depth map depends only on (geometry, camera, viewport size), and
+    // the camera cannot orbit while LMB is held. Recomputing it per stamp was the
+    // stroke-cost driver that dropped fps and thinned samples into gaps; it also ran
+    // with the PREVIOUS stamp's scissor rect still set, so the new stamp's region kept
+    // cleared depth (1.0) and LESS_EQUAL let far-side surfaces paint through shared
+    // UVs. Cache it: valid until viewProj or the layer kind changes.
+    bool     ownValid;
+    u32      ownKind;     // 0 = atlas-res viewport (paint/mask/camo), 1 = decal-res
+    M4       ownVP;
+    bool     sceneValid;  // dScale/dBias cache for fill_scene, keyed on viewProj
+    M4       sceneVP;
+    f32      dScale, dBias;
 };
 
 struct UndoEntry {
@@ -111,6 +134,11 @@ struct Painter {
     i32         activeTarget;
     u32         decalResK;      // decal/composite supersample factor (1, 2 or 4)
     bool        strokeOpen;
+    u32         liveDirtyMask;  // targets stamped since the last painter_stroke_live():
+                                // the viewport samples `composite`, and composite only
+                                // refreshed at stroke_end -- so a drag showed NOTHING
+                                // until release (the 2026-12 "落笔没效果，抬笔才出现"
+                                // report). Live strokes must composite per frame.
     Vec3        lastWorld;
     f32         lastU, lastV;
     u32         lastTri;      // triangle the last sample hit: gives local texel density
@@ -145,7 +173,20 @@ bool painter_pick(Painter* p, Ray r, Hit* out);
 // decide which surface owns a shared texel.
 bool painter_stroke_begin(Painter* p, const Hit& h);
 bool painter_stroke_move(Painter* p, const M4& viewProj, const Hit& h);   // interpolates between samples
+// Composite every target stamped since the last call. The windowed loop must run this
+// each frame a stroke is open, or the drag is invisible until stroke_end.
+void painter_stroke_live(Painter* p);
 void painter_stroke_end(Painter* p);
+
+// --- layers (PS-style stack per paint target) -------------------------------
+// Layer 0 always exists. Adding caps at TS_MAX_LAYERS; deleting shifts the layers
+// above down and CLEARS undo/redo (snapshots point at layer slots). Returns the new
+// layer index, or -1 when full / unknown target.
+i32  painter_layer_add(Painter* p, u32 target);
+bool painter_layer_delete(Painter* p, u32 target, i32 idx);
+void painter_layer_set_active(Painter* p, u32 target, i32 idx);
+void painter_layer_set_opacity(Painter* p, u32 target, i32 idx, f32 op);
+void painter_layer_set_visible(Painter* p, u32 target, i32 idx, bool vis);
 
 // --- history ---------------------------------------------------------------
 bool painter_undo(Painter* p);

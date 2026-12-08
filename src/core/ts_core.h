@@ -305,8 +305,14 @@ static inline f32  v3len(Vec3 a) { return sqrtf(v3dot(a, a)); }
 
 // ------------------------------------------------------------------- misc helpers
 
-static inline u32 ts_min(u32 a, u32 b) { return a < b ? a : b; }
-static inline u32 ts_max(u32 a, u32 b) { return a > b ? a : b; }
+// Templated, NOT u32-only. The old u32-only pair silently truncated every float call
+// site: `ts_max(radius * 0.33f, 1e-5f)` became ts_max(0u, 0u) = 0, so the stroke's
+// interpolation step was always zero and painter_stroke_move stamped exactly once per
+// move -- the real root cause of the "brush strokes are broken into dashes" report.
+// Integers still deduce fine (two's-complement sites like ts_max(x0, 0) keep working);
+// a f32-vs-double literal collision now fails loudly at the call instead of truncating.
+template<typename T> static inline T ts_min(T a, T b) { return a < b ? a : b; }
+template<typename T> static inline T ts_max(T a, T b) { return a > b ? a : b; }
 static inline f32 ts_clampf(f32 v, f32 lo, f32 hi) { return v < lo ? lo : (v > hi ? hi : v); }
 
 // 64-bit FNV-1a: used for texture-name hashing and for the "did this template

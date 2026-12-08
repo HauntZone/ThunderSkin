@@ -513,3 +513,107 @@ selftest 全绿（导入日志 `native 64x64 -> stored 64x64 (mipped) slot 0`）
 selftest：K=2 盖章前后 readback 差 2,387 texel（与 K=1 单章面积自洽），下采样路径走通；
 K 切回 1 后导出链路不变；spike1–4 exit 0；`--selftest --screenshot` 附 K=2 取证帧
 `out/selftest_decal_k2.png`。
+
+# M6 增补六：笔刷不连贯（bug #18；用户报告"笔刷不连贯"）
+
+## 真根因：`ts_max` 只有 u32 版本，插值步长被静默截成 0
+
+`src/core/ts_core.h` 的 `ts_min/ts_max` 签名是 `(u32, u32)`。`painter_stroke_move` 里
+
+```cpp
+f32 step = ts_max(p->brush.radius * 0.33f, 1e-5f);   // 0.198 -> ts_max(0u, 0u) -> 0.0f
+u32 n = (u32)(len / step) + 1;                        // len/0 = inf；(u32)inf 低 32 位 = 0
+```
+
+**每一次 move 恰好落 1 枚 stamp**（`n==1`），插值从未执行过——线是否连续完全取决于
+帧间鼠标移动距离与半径之比，快速拖动必然断成虚线。探针实测（临时 WARN 日志）：
+`len=1.7749 radius=0.600000 step=0.000000000 div=inf n=1`。编译器不报警（float->u32
+隐式转换不在默认 -Wall 里），运行结果"看起来只是帧率低"——本项目定义的那种静默失败。
+修复 = 模板化 `ts_min/ts_max`；全树 grep 确认只有本行与 app 子采样 `stepPx` 两处是
+浮点调用（整数补码位模式处如 `ts_max(x0, 0)` 语义不变）。
+
+## 帮凶：每 stamp 全量 ownership + 陈旧 scissor + 每 stamp Flush
+
+- `draw_to` 把 `RSSetScissorRects` 设在 ownership draw **之后**：同一笔刷的第 2 枚起，
+  ownership 只跑在上一枚残留 rect 里，新区域深度保持 clear 的 1.0，`LESS_EQUAL` 放行
+  远端面——共享 UV 上笔迹越拖越脏（V-12D 那张 99.94% 双映射的 512² 图集首当其冲）。
+- 每 stamp 清空重跑整个 target 的 ownership（全图集像素）+ `fill_scene` 全角点 CPU 扫描
+  + `gfx_end` 的 `Flush()`——帧率被拖垮，鼠标采样更稀疏，与上一条互相放大。
+
+修复 = `ensure_ownership` 按 (viewProj, 图层 kind) 缓存、每笔刷一趟全屏剪；`fill_scene`
+的 dScale/dBias 按 viewProj 缓存；stamp 路径不再 Flush（`painter_stroke_move` 末尾统一
+解绑 RTV，防 RT-as-SRV 绑定环）。缓存成立的前提：paint/decal pass 的 `LESS_EQUAL+write`
+写回的是自己刚测试到的同一个深度值（同 VS 同顶点），深度图内容跨 stamp 不变。
+`painter_set_decal_res` 重建 depth 时必须 `ownValid=false`。
+
+## 采样策略：屏幕空间子采样 + 逐点重拾取
+
+窗口层把帧间鼠标线段按 `0.33r × 像素/世界` 细分（≤48 段），每段重新 `cam_ray+pick`
+再喂 `stroke_move`：uv/tri 来自真实命中（scissor rect 落在 stamp 真正光栅化的地方），
+路径贴着可见轮廓走，不再穿棱边切弦。按下瞬间补打第一枚 stamp（旧行为短于 1 帧的点击
+一笔都不落）。`stroke_move` 的插值上限 512 -> 2048（旧上限在小半径长跳时静默拉大间距）。
+
+## 判据
+
+selftest 新增两条回归锁（旧代码下均为红）：
+- `continuity: jump 1.96 world needs >=9 stamps at 0.33r, got 10` +
+  `stroke endpoints 2/2 painted`（密度锁直接钉死 step 截断类 bug；端点锁钉 scissor/归属
+  摆放，中点故意不测——长跳的弦穿空气，其 UV 无意义）；
+- `stamp cap: span 2.96 wants ~896 stamps at r=0.01, got 897`（钉死上限截断）。
+另：spike1-4 全绿；`--paint-demo` 截图笔迹连续；`undo` 仍逐字节还原。
+
+## 第二轮反馈：真正的主诉是"抬笔才显示"（同一 bug 的另一半）
+
+用户复测："落笔没有任何效果，起笔时才有圆形出现，拖动是拖影而不是线条"。上面第一轮修的是
+stamp 间距，但**视口采样的是 composite，而 composite 只在 `stroke_end` 刷新**——拖动期间
+所有 stamp 都写进了 paint 层，屏幕却显示抬笔前的旧合成图：整段拖动零反馈，松手瞬间整笔
+出现（快速拖动时看起来就是一坨"拖影"）。selftest 只断言层内容，测不出这种"层对了、
+屏幕不动"——又是只有读截图/实机才能发现的一类。
+
+修复 = `Painter::liveDirtyMask`（stamp 触及的 target 位图，`stroke_begin` 清零）+
+`painter_stroke_live()`（按位图合成触及 target 并清掩码）；窗口循环在落笔分支每帧调用；
+`stroke_end` 先补一次 live 合成再合成 active target。代价 = 每帧每个被触及 target 一次
+4M 像素 pass（RTX 级 GPU 可忽略），换来笔迹跟手。
+
+新增回归锁（旧行为必红）：`live preview: 1583 composite texel(s) changed BEFORE
+stroke_end`——begin+move 后、end 前 readback composite 必须已变。
+
+# M6 增补七：重画擦除旧画 + 笔画仍不连贯（bug #19）与 cbuffer 浮点数组陷阱（bug #20）
+
+## bug #19：`blendNormal` 是纯覆盖，stamp 却在用它
+
+第三轮反馈："重画可能直接擦除之前的画；笔刷还是不连贯"。查 `makeBlend(g, true)`：
+`SrcBlend=ONE, DestBlend=ZERO`——**整 texel 替换，没有任何混合**。soft falloff 的 stamp
+边缘（a≈0.2）落上去就是把该 texel 连同旧笔迹一起替换成 (color, 0.2)：
+
+- 在画好的地方再画 → 新笔画的软边扫过旧笔画本体 → 旧画被"擦"淡/擦没；
+- 同一笔内后一枚 stamp 的软前沿覆盖前一枚的本体 → 线条断成一串圆点 = "不连贯"。
+
+贴花笔刷从来没问题，因为它一直用 `blendAlpha`（SRC_ALPHA/INV_SRC_ALPHA + alpha 通道
+ONE/INV_SRC_ALPHA，标准 straight-alpha over）。修复 = stamp 改 `blendAlpha` 一行；
+camo/composite 保持覆盖语义（整层重写是故意的）。
+
+## bug #20：HLSL cbuffer `float[8]` 按 vec4 步长打包
+
+图层功能的合成 pass 用 `float layerOp[8]` 传每层不透明度：CPU 侧全 1.0，GPU 侧
+`layerOp[1]` 恒 0 → 第 2 层起折叠系数 0 = 静默消失。隔离实验（让 PS 把字段当颜色返回、
+readback 单像素）证明：GPU 的 `layerOp[1]` 读字节 48，即 CPU 数组的 `[4]`——**数组元素
+vec4 步长**。改 8 个标量 `lop0..lop7` 后全绿。教训进 AGENTS：cbuffer 逐元素参数写标量；
+怀疑 GPU 侧常量就让 PS 把它画出来读像素，别猜。
+
+## 功能：PS 式图层栈（每绘制目标）
+
+- `TargetPaint::layer[8]` + `layerCount/activeLayer/layerOpacity/layerVisible`；颜色笔刷
+  落进 active 层，遮罩/贴花仍是专用层（WT 里 albedo alpha 即迷彩遮罩，不是用户层）。
+- 合成顺序 base → camo → decal → 图层 0..7（自下而上 straight-alpha over）→ mask 重建；
+  隐藏层 opacity 归 0 不采样。导出读 composite，链路不变；未触碰目标仍字节保真。
+- API：`painter_layer_add/delete/set_active/set_opacity/set_visible`；删除下移上层并
+  **清空撤销历史**（快照按槽位记名，移位后会还原错层——与贴花分辨率切换同规则）。
+- 撤销 `UndoEntry.kind` 扩为 `mode | layer<<8`。
+- 面板（笔刷模式下方）：每层一行 [选择][显示/隐藏] + [新建][删除] + 活动层不透明度滑条；
+  文案全走 `TS_STR_LIST`（SEC_LAYERS/LAYER_*），中文烘焙覆盖校验照旧通过。
+- 回归锁：selftest `layers:` 一行五断言（红落 layer0 / 新层盖顶 / 隐藏露出下层 /
+  删除复原 / 删层清历史），偏移命中点取样以免污染中心像素锁。
+
+判据：selftest 0 failure（含 layers/live preview/continuity/stamp cap/字节还原/cjk/obj
+parity）；spike1-4 exit 0；中文面板截图 `out/layers_ui.png` 行款正确。

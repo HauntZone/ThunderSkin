@@ -499,6 +499,36 @@ static void build_ui(NkD3D11* n, Painter* pn, TsTemplate* tmpl, AppState* st,
     nk_layout_row_dynamic(c, (f32)22 * scale, 1);
     if (nk_option_label(c, TS(MODE_DECAL), st->brushMode == TS_BRUSH_DECAL)) st->brushMode = TS_BRUSH_DECAL;
 
+    // PS-style layer stack of the ACTIVE paint target: strokes land in the active
+    // layer, the composite folds the stack bottom-up, so hide/opacity edits are live.
+    // One widget per column of its row (nuklear zeroes any extra widget in a row).
+    {
+        TargetPaint* lt = (pn->activeTarget >= 0 && (u32)pn->activeTarget < pn->tpCount)
+                              ? &pn->tp[pn->activeTarget] : 0;
+        if (lt) {
+            nk_layout_row_dynamic(c, (f32)18 * scale, 1);
+            nk_label(c, TS(SEC_LAYERS), NK_TEXT_LEFT);
+            for (u32 i = 0; i < lt->layerCount; i++) {
+                char nm[40], sel[48];
+                snprintf(nm, sizeof(nm), TS(LAYER_NAME), (int)i + 1);
+                snprintf(sel, sizeof(sel), ((int)i == lt->activeLayer) ? "* %s" : "   %s", nm);
+                nk_layout_row_dynamic(c, (f32)22 * scale, 2);
+                if (nk_button_label(c, sel)) painter_layer_set_active(pn, lt->target, (i32)i);
+                if (nk_button_label(c, lt->layerVisible[i] ? TS(LAYER_SHOW) : TS(LAYER_HIDE)))
+                    painter_layer_set_visible(pn, lt->target, (i32)i, !lt->layerVisible[i]);
+            }
+            nk_layout_row_dynamic(c, (f32)22 * scale, 2);
+            if (nk_button_label(c, TS(LAYER_ADD))) painter_layer_add(pn, lt->target);
+            if (nk_button_label(c, TS(LAYER_DEL))) painter_layer_delete(pn, lt->target, lt->activeLayer);
+            nk_layout_row_dynamic(c, (f32)18 * scale, 1);
+            nk_label(c, TS(LAYER_OPACITY), NK_TEXT_LEFT);
+            nk_layout_row_dynamic(c, (f32)22 * scale, 1);
+            f32 lop = lt->layerOpacity[lt->activeLayer];
+            if (nk_slider_float(c, 0.0f, &lop, 1.0f, 0.05f))
+                painter_layer_set_opacity(pn, lt->target, lt->activeLayer, lop);
+        }
+    }
+
     // Decal-brush tip selection lives directly under the mode option that enables it:
     // picking a tip is part of choosing the brush, not a separate panel chapter.
     if (st->brushMode == TS_BRUSH_DECAL) {
@@ -788,7 +818,7 @@ int main(int argc, char** argv) {
             // ignoring it? These two failures need different fixes.
             {
                 u8* lay = (u8*)malloc(bytes);
-                if (tex_readback_rgba8(&gfx, &tp.paint, lay)) {
+                if (tex_readback_rgba8(&gfx, &tp.layer[0], lay)) {
                     u64 nz = 0;
                     for (size_t i = 0; i < (size_t)res * res; i++) if (lay[i * 4 + 3]) nz++;
                     ts_log(nz ? TS_LOG_INFO : TS_LOG_ERROR, "paint LAYER has %llu texel(s) with alpha>0",
@@ -841,6 +871,178 @@ int main(int argc, char** argv) {
                    diffAfterUndo == 0 ? "byte-exact restore" : "FAILED",
                    (unsigned long long)diffAfterUndo);
             if (diffAfterUndo) fails++;
+        }
+
+        // Stroke-continuity lock (the "brush breaks into dashes" fix). The V-12D centre
+        // row is paintable for roughly +-72 px around centre; jump to the far edge of
+        // that band in ONE move (a gap a whole frame wide) and demand:
+        //   density: stamps >= len/(0.33*radius) -- the dead-interpolation bug
+        //     (u32-truncating ts_max on a float step) stamped exactly 1 per move
+        //     regardless of len, and this assertion was red for it,
+        //   placement: both endpoint UVs actually hold paint (per-hit uv/tri give the
+        //     stamp its scissor rect; a stale rect or ownership cache shows up as an
+        //     empty endpoint).
+        if (picked) {
+            pn.brush.mode = TS_BRUSH_COLOUR;
+            pn.brush.radius = 0.6f; pn.brush.hardness = 0.9f; pn.brush.opacity = 1.0f;
+            pn.brush.color[0] = 1.0f; pn.brush.color[1] = 0.0f; pn.brush.color[2] = 0.0f;
+            Hit h2; ZeroMemory(&h2, sizeof(h2));
+            u32 offPx = 0;
+            u64 stampsBefore = 0, stamps = 0;
+            for (u32 px = 72; px >= 48 && !offPx; px -= 6) {   // longest reliable jump first
+                Hit hc;
+                cam_ray(&cam, 1.0f, a.width / 2 + (int)px, a.height / 2, a.width, a.height, &r);
+                if (painter_pick(&pn, r, &hc)) { offPx = px; h2 = hc; }
+            }
+            if (!offPx) {
+                ts_log(TS_LOG_WARN, "continuity: no reachable second pick near centre, skipped");
+            } else {
+                f32 len = v3len(v3sub(h2.world, h.world));
+                u32 need = (u32)(len / (pn.brush.radius * 0.33f));
+                stampsBefore = pn.strokesApplied;
+                if (!painter_stroke_begin(&pn, h)) fails++;
+                painter_stroke_move(&pn, cam.viewProj, h2);
+                stamps = pn.strokesApplied - stampsBefore;
+                painter_stroke_end(&pn);
+                ts_log(stamps >= need ? TS_LOG_INFO : TS_LOG_ERROR,
+                       "continuity: jump %.2f world (%u px) needs >=%u stamps at 0.33r, got %llu%s",
+                       len, offPx, need, (unsigned long long)stamps,
+                       stamps >= need ? "" : " -- interpolation dead, line is dotted");
+                if (stamps < need) fails++;
+                {
+                    // Placement probe: the first stamp lands on h and the last on h2 --
+                    // their own UVs (genuine per-hit uv/tri, so the scissor rect must sit
+                    // where the stamp actually rasterises). A stale scissor or a broken
+                    // ownership cache shows up here as an empty endpoint. The chord
+                    // MIDPOINT is deliberately not probed: on a far jump the chord cuts
+                    // through air and its UV is meaningless.
+                    u8* lay = (u8*)malloc(bytes);
+                    if (tex_readback_rgba8(&gfx, &tp.layer[0], lay)) {
+                        int ends = 0;
+                        const Vec2 ev[2] = { h.uv, h2.uv };
+                        for (int e = 0; e < 2; e++) {
+                            i32 cx = (i32)(ev[e].x * (f32)res), cy = (i32)(ev[e].y * (f32)res);
+                            bool painted = false;
+                            for (i32 dy = -8; dy <= 8 && !painted; dy++)
+                                for (i32 dx = -8; dx <= 8 && !painted; dx++) {
+                                    i32 x = cx + dx, y = cy + dy;
+                                    if (x < 0 || y < 0 || x >= (i32)res || y >= (i32)res) continue;
+                                    if (lay[((size_t)y * res + x) * 4 + 3]) painted = true;
+                                }
+                            ends += painted ? 1 : 0;
+                        }
+                        ts_log(ends == 2 ? TS_LOG_INFO : TS_LOG_ERROR,
+                               "continuity: stroke endpoints %d/2 painted%s", ends,
+                               ends == 2 ? "" : " -- stamps land off the trail");
+                        if (ends != 2) fails++;
+                    }
+                    free(lay);
+                }
+                painter_undo(&pn);
+            }
+
+            // Stamp-cap lock: a tiny brush over a long single move must keep the 0.33r
+            // spacing instead of silently capping into a dotted line. Only meaningful
+            // when a distant surface actually exists across the span.
+            {
+                u32 farPx = 0; Hit hf; ZeroMemory(&hf, sizeof(hf));
+                for (u32 px = 60; px <= 380; px += 10) {
+                    Hit h2;
+                    cam_ray(&cam, 1.0f, a.width / 2 + (int)px, a.height / 2, a.width, a.height, &r);
+                    if (painter_pick(&pn, r, &h2)) { farPx = px; hf = h2; }
+                }
+                if (farPx) {
+                    f32 span = v3len(v3sub(hf.world, h.world));
+                    // r=0.01 -> step 0.0033: a ~3 world span across the model demands
+                    // ~900 stamps, past the old 512 cap that silently widened spacing.
+                    f32 need = span / (0.01f * 0.33f);
+                    pn.brush.radius = 0.01f;
+                    stampsBefore = pn.strokesApplied;
+                    if (!painter_stroke_begin(&pn, h)) fails++;
+                    painter_stroke_move(&pn, cam.viewProj, hf);
+                    painter_stroke_end(&pn);
+                    stamps = pn.strokesApplied - stampsBefore;
+                    pn.brush.radius = 0.6f;
+                    if (need > 512.0f) {
+                        ts_log(stamps >= (u64)need / 2 ? TS_LOG_INFO : TS_LOG_ERROR,
+                               "stamp cap: span %.2f wants ~%u stamps at r=0.01, got %llu%s",
+                               span, (unsigned)need, (unsigned long long)stamps,
+                               stamps >= (u64)need / 2 ? "" : " -- dotted at long jumps");
+                        if (stamps < (u64)need / 2) fails++;
+                    } else {
+                        ts_log(TS_LOG_INFO, "stamp cap: model span %.2f < cap threshold, skipped", span);
+                    }
+                    painter_undo(&pn);
+                } else {
+                    ts_log(TS_LOG_INFO, "stamp cap: no distant pick across the span, skipped");
+                }
+            }
+        }
+
+        // Live-preview lock (the "落笔没效果，抬笔才出现" report): stamps must reach
+        // the COMPOSITE -- what the viewport samples -- before stroke_end. Read back
+        // the composite right after painter_stroke_live: if it still equals the
+        // pre-stroke bytes, the drag would be invisible until release.
+        if (picked) {
+            pn.brush.mode = TS_BRUSH_COLOUR;
+            pn.brush.radius = 0.6f; pn.brush.hardness = 0.9f; pn.brush.opacity = 1.0f;
+            pn.brush.color[0] = 1.0f; pn.brush.color[1] = 0.0f; pn.brush.color[2] = 0.0f;
+            bool okLive = false;
+            if (painter_stroke_begin(&pn, h)) {
+                painter_stroke_move(&pn, cam.viewProj, h);
+                painter_stroke_live(&pn);
+                painter_readback(&pn, tp.target, after);
+                u64 dLive = 0;
+                for (size_t i = 0; i < (size_t)res * res; i++)
+                    if (memcmp(before + i * 4, after + i * 4, 4)) dLive++;
+                okLive = dLive > 100;
+                ts_log(okLive ? TS_LOG_INFO : TS_LOG_ERROR,
+                       "live preview: %llu composite texel(s) changed BEFORE stroke_end%s",
+                       (unsigned long long)dLive, okLive ? "" : " -- drag would look dead until release");
+                painter_stroke_end(&pn);
+                painter_undo(&pn);
+            }
+            if (!okLive) fails++;
+        }
+
+        // PS-style layer stack lock: strokes land in the ACTIVE layer and the composite
+        // folds the stack, so (a) a new top layer covers what is below, (b) hiding it
+        // brings the lower layer back WITHOUT touching its bytes, (c) deleting it
+        // removes its contribution and clears undo (snapshots name layer slots).
+        // Painted at an OFFSET hit: the later decal pixel test owns the screen centre.
+        if (picked) {
+            Hit hL; ZeroMemory(&hL, sizeof(hL));
+            for (u32 px = 30; px <= 60 && !hL.hit; px += 6) {
+                cam_ray(&cam, 1.0f, a.width / 2 + (int)px, a.height / 2, a.width, a.height, &r);
+                painter_pick(&pn, r, &hL);
+            }
+            if (!hL.hit) {
+                ts_log(TS_LOG_WARN, "layers: no offset pick for the layer test, skipped");
+            } else {
+                pn.brush.mode = TS_BRUSH_COLOUR;
+                pn.brush.radius = 0.6f; pn.brush.hardness = 0.9f; pn.brush.opacity = 1.0f;
+                i32 lx = (i32)(hL.uv.x * (f32)res), ly = (i32)(hL.uv.y * (f32)res);
+                size_t loff = ((size_t)ly * res + lx) * 4;
+                bool okRed = false, okBlueTop = false, okHide = false, okDel = false;
+                pn.brush.color[0] = 1.0f; pn.brush.color[1] = 0.0f; pn.brush.color[2] = 0.0f;
+                painter_layer_set_active(&pn, tp.target, 0);
+                if (painter_stroke_begin(&pn, hL)) { painter_stroke_move(&pn, cam.viewProj, hL); painter_stroke_end(&pn); }
+                if (painter_readback(&pn, tp.target, after)) okRed = after[loff] > 90 && after[loff + 2] < 60;
+                i32 li = painter_layer_add(&pn, tp.target);
+                pn.brush.color[0] = 0.0f; pn.brush.color[1] = 0.0f; pn.brush.color[2] = 1.0f;
+                if (li == 1 && painter_stroke_begin(&pn, hL)) { painter_stroke_move(&pn, cam.viewProj, hL); painter_stroke_end(&pn); }
+                if (painter_readback(&pn, tp.target, after)) okBlueTop = after[loff + 2] > 90 && after[loff] < 60;
+                painter_layer_set_visible(&pn, tp.target, 1, false);
+                if (painter_readback(&pn, tp.target, after)) okHide = after[loff] > 90 && after[loff + 2] < 60;
+                painter_layer_set_visible(&pn, tp.target, 1, true);
+                painter_layer_delete(&pn, tp.target, 1);
+                if (painter_readback(&pn, tp.target, after))
+                    okDel = after[loff] > 90 && after[loff + 2] < 60 && tp.layerCount == 1 && !painter_undo(&pn);
+                ts_log(okRed && li == 1 && okBlueTop && okHide && okDel ? TS_LOG_INFO : TS_LOG_ERROR,
+                       "layers: red=%d add=%d blue-on-top=%d hide-restores-below=%d delete+history-clear=%d",
+                       okRed ? 1 : 0, li, okBlueTop ? 1 : 0, okHide ? 1 : 0, okDel ? 1 : 0);
+                if (!(okRed && li == 1 && okBlueTop && okHide && okDel)) fails++;
+            }
         }
 
         // Camo generator.
@@ -1330,6 +1532,10 @@ int main(int argc, char** argv) {
     bool painting = false;
     bool uiDrag = false;     // a left-button gesture that began over the panel
     bool hadTextFocus = false;
+    // Last stroked SCREEN position. The path from here to the cursor is what the stamps
+    // must cover; sampling it in screen space (below) is what keeps a fast drag from
+    // turning into a dotted line. stroke_begin always seeds it before any use.
+    i32 prevSx = 0, prevSy = 0;
 
     while (win_poll(&win)) {
         if (win.resized) { swapchain_resize(&gfx, &sc, win.w, win.h); win.resized = false; }
@@ -1393,8 +1599,50 @@ int main(int argc, char** argv) {
 
         if (win.lmb && !uiHolds) {
             if (pn.lastHitValid) {
-                if (!painting) { painter_stroke_begin(&pn, pn.lastHit); painting = true; }
-                else painter_stroke_move(&pn, cam.viewProj, pn.lastHit);
+                if (!painting) {
+                    // The dab lands on button-down: a click shorter than one frame used
+                    // to paint nothing at all, because the first stamp only happened on
+                    // the NEXT frame's stroke_move.
+                    if (painter_stroke_begin(&pn, pn.lastHit)) {
+                        painter_stroke_move(&pn, cam.viewProj, pn.lastHit);
+                        painting = true;
+                        prevSx = win.mx; prevSy = win.my;
+                    }
+                } else {
+                    // Sub-sample the pointer path in SCREEN space and re-pick every
+                    // sub-sample. World/UV linear interpolation between two per-frame
+                    // picks draws a chord: it cuts through corners, lands stamps off the
+                    // visible surface, and its lerped UV misplaces the stamp's scissor
+                    // rect (a ray per sub-sample keeps uv/tri genuine, so the rect sits
+                    // where the stamp actually lands). prev advances only on hits, so a
+                    // few miss-frames mid-drag still connect on resumption.
+                    f32 aspectF = (f32)win.w / (f32)(win.h ? win.h : 1);
+                    f32 D = v3len(v3sub(pn.lastHit.world, cam.eye));
+                    if (!(D > 1e-3f)) D = cam.dist;
+                    f32 pxPerWorld = (f32)(win.h ? win.h : 1) / (2.0f * tanf(cam.fov * 0.5f) * D);
+                    f32 stepPx = ts_max(pn.brush.radius * 0.33f * pxPerWorld, 3.0f);
+                    f32 seg = sqrtf((f32)(win.mx - prevSx) * (win.mx - prevSx) +
+                                    (f32)(win.my - prevSy) * (win.my - prevSy));
+                    u32 nsub = (u32)(seg / stepPx) + 1;
+                    if (nsub > 48) nsub = 48;   // stroke_move interpolates below each pick
+                    for (u32 i = 1; i <= nsub; i++) {
+                        f32 k = (f32)i / (f32)nsub;
+                        i32 sx = prevSx + (i32)((f32)(win.mx - prevSx) * k);
+                        i32 sy = prevSy + (i32)((f32)(win.my - prevSy) * k);
+                        Ray rs;
+                        cam_ray(&cam, aspectF, sx, sy, win.w, win.h, &rs);
+                        Hit hs;
+                        if (painter_pick(&pn, rs, &hs)) {
+                            painter_stroke_move(&pn, cam.viewProj, hs);
+                            pn.lastHit = hs; pn.lastHitValid = true;
+                            prevSx = sx; prevSy = sy;
+                        }
+                    }
+                }
+                // Live feedback: the viewport samples the composite texture, so the
+                // frame's stamps must be composited NOW or the drag looks dead until
+                // release (the "落笔没效果/抬笔才出现" report).
+                painter_stroke_live(&pn);
             }
         } else if (painting) {
             painter_stroke_end(&pn);

@@ -35,6 +35,13 @@ enum { TS_LANG_EN = 0, TS_LANG_ZH = 1, TS_LANG_COUNT };
     X(MODE_COLOUR,      "paint COLOUR (RGB)",                   "绘制颜色（RGB）")                     \
     X(MODE_MASK,        "paint MASK (camo overlay alpha)",      "绘制遮罩（迷彩覆盖 alpha）")          \
     X(MODE_DECAL,       "stamp DECAL (tip = shape or image)",   "盖贴花（笔尖=形状或图片）")           \
+    X(SEC_LAYERS,       "LAYERS (colour stack, per target)",    "图层（颜色堆栈，按绘制目标）")         \
+    X(LAYER_NAME,       "layer %d",                             "图层 %d")                            \
+    X(LAYER_ADD,        "add layer",                            "新建图层")                            \
+    X(LAYER_DEL,        "delete",                               "删除")                                \
+    X(LAYER_SHOW,       "show",                                 "显示")                                \
+    X(LAYER_HIDE,       "hide",                                 "隐藏")                                \
+    X(LAYER_OPACITY,    "layer opacity",                        "图层不透明度")                         \
     X(SHOW_TARGETS,     "show paint targets",                   "显示绘制目标")                        \
     X(TARGET_ROW,       "%s target %u   %ux%u   %u tris",      "%s目标 %u   %u×%u   %u 面")           \
     X(SEC_CAMO,         "CAMOUFLAGE (world-space noise blocks)","迷彩（世界空间噪声色块）")            \
