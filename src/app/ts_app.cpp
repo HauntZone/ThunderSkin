@@ -1064,7 +1064,7 @@ int main(int argc, char** argv) {
         if (picked) {
             u8* db = (u8*)malloc(bytes);
             u8* da = (u8*)malloc(bytes);
-            tex_readback_rgba8(&gfx, &tp.decal, db);
+            tex_readback_rgba8(&gfx, &tp.layer[tp.activeLayer], db);
             pn.brush.mode = TS_BRUSH_DECAL;
             pn.brush.decalShape = 0; pn.brush.decalSlot = -1;
             pn.brush.radius = 0.6f; pn.brush.hardness = 0.9f; pn.brush.opacity = 1.0f;
@@ -1076,7 +1076,7 @@ int main(int argc, char** argv) {
             }
             painter_stroke_end(&pn);
             u64 dnz = 0;
-            if (tex_readback_rgba8(&gfx, &tp.decal, da)) {
+            if (tex_readback_rgba8(&gfx, &tp.layer[tp.activeLayer], da)) {
                 for (size_t i = 0; i < (size_t)res * res; i++) if (da[i * 4 + 3]) dnz++;
                 ts_log(dnz > 500 ? TS_LOG_INFO : TS_LOG_ERROR,
                        "decal-brush stroke wrote %llu decal texel(s)", (unsigned long long)dnz);
@@ -1104,7 +1104,7 @@ int main(int argc, char** argv) {
             }
             painter_undo(&pn);
             u64 ddiff = 0;
-            if (tex_readback_rgba8(&gfx, &tp.decal, da)) {
+            if (tex_readback_rgba8(&gfx, &tp.layer[tp.activeLayer], da)) {
                 for (size_t i = 0; i < (size_t)res * res; i++)
                     if (memcmp(db + i * 4, da + i * 4, 4)) ddiff++;
                 ts_log(ddiff == 0 ? TS_LOG_INFO : TS_LOG_ERROR,
@@ -1132,7 +1132,7 @@ int main(int argc, char** argv) {
                     }
                     painter_stroke_end(&pn);
                     u64 mag = 0;
-                    if (tex_readback_rgba8(&gfx, &tp.decal, da))
+                    if (tex_readback_rgba8(&gfx, &tp.layer[tp.activeLayer], da))
                         for (size_t i = 0; i < (size_t)res * res; i++)
                             if (da[i * 4 + 3] && da[i * 4] > 180 && da[i * 4 + 2] > 180 && da[i * 4 + 1] < 120) mag++;
                     ts_log(mag > 100 ? TS_LOG_INFO : TS_LOG_ERROR,
@@ -1164,6 +1164,12 @@ int main(int argc, char** argv) {
                 }
                 if (a.shot) {
                     Texture off3;
+                    // set_decal_res recreated every composite: the view's paintSrv hooks
+                    // dangle until re-hooked (the window loop does this per frame; the
+                    // headless path has to do it itself or view_render samples freed SRVs).
+                    for (u32 i = 0; i < view.tvCount; i++)
+                        for (u32 k = 0; k < pn.tpCount; k++)
+                            if (pn.tp[k].target == view.tv[i].target) { view.tv[i].paintSrv = pn.tp[k].composite.srv; break; }
                     if (tex_create_fmt(&gfx, &off3, a.width, a.height, DXGI_FORMAT_R8G8B8A8_UNORM, true, false)) {
                         view_render(&view, &cam, off3.rtv, off3.w, off3.h);
                         gfx_end(&gfx);
@@ -1177,6 +1183,9 @@ int main(int argc, char** argv) {
             }
             free(rb);
             painter_set_decal_res(&pn, 1);
+            for (u32 i = 0; i < view.tvCount; i++)
+                for (u32 k = 0; k < pn.tpCount; k++)
+                    if (pn.tp[k].target == view.tv[i].target) { view.tv[i].paintSrv = pn.tp[k].composite.srv; break; }
             pn.brush.mode = TS_BRUSH_COLOUR;
             pn.brush.decalShape = 0; pn.brush.decalSlot = -1;
             free(db); free(da);

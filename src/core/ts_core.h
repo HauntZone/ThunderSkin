@@ -107,6 +107,9 @@ static inline void ts_log(int level, const char* fmt, ...) {
     vfprintf(level == TS_LOG_ERROR ? stderr : stdout, fmt, ap);
     va_end(ap);
     fputc('\n', level == TS_LOG_ERROR ? stderr : stdout);
+    // Crash-safe post-mortem: a buffered stdout loses everything before a hard crash
+    // (access violations do not run atexit/flush). Line-buffer both streams.
+    fflush(level == TS_LOG_ERROR ? stderr : stdout);
     if (!lf) lf = fopen("thunderskin.log", "a");
     if (lf) {
         fprintf(lf, "[%s] ", tag[level]);

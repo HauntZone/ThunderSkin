@@ -56,15 +56,15 @@ struct CamoParams {
 struct TargetPaint {
     u32      target;
     u32      w, h;              // atlas resolution: base/paint/paintMask/camo live here
-    u32      dw, dh;            // decal-layer resolution = w,h * painter supersample K.
-                                // Stamps rasterise here, so a source image gets K times
-                                // more texels to land on -- the fix for "the stamp is
-                                // pixel-starved" when the footprint exceeds the source.
+    u32      dw, dh;            // layer/composite resolution = w,h * supersample K: colour
+                                // AND decal stamps rasterise here, so an imported tip gets
+                                // K times more texels to land on -- the fix for "the stamp
+                                // is pixel-starved" when the footprint exceeds the source.
     Texture  base;        // imported diffuse, never modified
-    // PS-style layer stack for colour strokes: stamps accumulate into the ACTIVE layer
-    // with straight-alpha over; the composite folds them bottom-up with per-layer
-    // opacity/visibility. Mask and decal stay single-purpose layers (in War Thunder the
-    // albedo alpha IS the camouflage mask, so mask is not a user layer).
+    // PS-style layer stack: colour strokes AND decal stamps both rasterise into the
+    // ACTIVE layer, at dw x dh so an imported tip keeps its texels (the old separate
+    // decal layer is gone -- hiding/opacity/undo now apply to decals too). In War
+    // Thunder the albedo alpha IS the camouflage mask, so mask stays its own layer.
     Texture  layer[TS_MAX_LAYERS];
     u32      layerCount;
     i32      activeLayer;
@@ -74,7 +74,6 @@ struct TargetPaint {
                           // camouflage mask, so it needs its own layer rather than
                           // sharing one with colour
     Texture  camo;        // generated camouflage mask+colour
-    Texture  decal;       // decal-brush stamps, at dw x dh
     Texture  composite;   // what the viewport samples; dw x dh; export downsamples to w x h
     DepthTarget depth;    // ownership depth for the decal/stamp passes, dw x dh
     Buffer   vb;          // (pos, uv, primId) corners of this target

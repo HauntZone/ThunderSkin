@@ -9165,3 +9165,1131 @@
 [  ok ] nuklear backend ready: font C:\Windows\Fonts\segoeui.ttf + C:\Windows\Fonts\simhei.ttf @ 15px, atlas 1024x8192 R8 (21750 glyphs, 162 ms), CJK on (probes: 0 missing, 0 misaligned), ui scale 1.00
 [  ok ] decal image imported: ComfyUI_00005_.png native 1024x1024 -> stored 1024x1024 (mipped) slot 0
 [  ok ] target 0: layer 1 added (2 total)
+[  ok ]   adapter[0] AMD Radeon(TM) Graphics  dedicated 3.97 GB
+[  ok ]   adapter[1] NVIDIA GeForce RTX 2080 Ti  dedicated 21.71 GB
+[  ok ]   adapter[2] NVIDIA GeForce RTX 4070  dedicated 11.73 GB
+[  ok ]   adapter[3] Microsoft Basic Render Driver  dedicated 0.00 GB
+[  ok ]   adapter[0] AMD Radeon(TM) Graphics  dedicated 3.97 GB
+[  ok ]   adapter[1] NVIDIA GeForce RTX 2080 Ti  dedicated 21.71 GB
+[  ok ]   adapter[2] NVIDIA GeForce RTX 4070  dedicated 11.73 GB
+[  ok ]   adapter[3] Microsoft Basic Render Driver  dedicated 0.00 GB
+[  ok ] adapter: NVIDIA GeForce RTX 4070  vram: 11.73 GB  FL: 0xb000  debug layer: off
+[  ok ] scene graph: 61 mesh instances under 193 nodes
+[  ok ] loaded samples/V-12D.glb: 129839 tris / 5 targets / 79 prims / 193 nodes
+[  ok ] triangles: 131376 authored, 129839 paintable, 1537 untextured (7 prims)
+[  ok ]   untextured prim 22: node part 'blister1', 105 tris, color (0.50 0.50 0.50 / a 0.10)
+[  ok ]   untextured prim 45: node part 'fuse', 690 tris, color (0.50 0.50 0.50 / a 0.10)
+[  ok ]   untextured prim 52: node part 'wing_l', 243 tris, color (0.50 0.50 0.50 / a 0.10)
+[  ok ]   untextured prim 53: node part 'wing_l', 72 tris, color (0.63 0.00 0.00 / a 0.70)
+[  ok ]   untextured prim 63: node part 'wing_r', 243 tris, color (0.50 0.50 0.50 / a 0.10)
+[  ok ]   untextured prim 64: node part 'wing_r', 72 tris, color (0.00 0.54 0.35 / a 0.70)
+[  ok ]   untextured prim 74: node part 'rudder', 112 tris, color (0.00 0.00 0.00 / a 0.50)
+[  ok ] stored verts 622432 -> referenced corners 394128 (36.7% dead)
+[  ok ] bbox [-7.61 -0.99 -7.55] .. [7.61 2.13 4.06]
+[  ok ] nodes with vehicle#<part> names: 122 / 193
+[  ok ]   target 0: 2048x2048  tris   60647  prims 57  img 0  
+[  ok ]   target 1: 1024x1024  tris   27374  prims 7  img 3  
+[  ok ]   target 2: 512x512  tris    5844  prims 2  img 6  
+[  ok ]   target 3: 1024x1024  tris   22728  prims 2  img 9  
+[  ok ]   target 4: 1024x1024  tris   13246  prims 4  img 12  
+[  ok ] adapter: NVIDIA GeForce RTX 4070  vram: 11.73 GB  FL: 0xb000  debug layer: off
+[  ok ] scene graph: 61 mesh instances under 193 nodes
+[  ok ]   target 0 VB pos x[-7.61..7.61] y[-0.99..2.13] z[-7.53..4.06] u[0.001..0.999]
+[  ok ] target 0 ready: 2048x2048 texture, 60647 tris
+[  ok ] loaded samples/V-12D.glb: 129839 tris / 5 targets / 79 prims / 193 nodes
+[  ok ] triangles: 131376 authored, 129839 paintable, 1537 untextured (7 prims)
+[  ok ]   untextured prim 22: node part 'blister1', 105 tris, color (0.50 0.50 0.50 / a 0.10)
+[  ok ]   untextured prim 45: node part 'fuse', 690 tris, color (0.50 0.50 0.50 / a 0.10)
+[  ok ]   untextured prim 52: node part 'wing_l', 243 tris, color (0.50 0.50 0.50 / a 0.10)
+[  ok ]   untextured prim 53: node part 'wing_l', 72 tris, color (0.63 0.00 0.00 / a 0.70)
+[  ok ]   untextured prim 63: node part 'wing_r', 243 tris, color (0.50 0.50 0.50 / a 0.10)
+[  ok ]   untextured prim 64: node part 'wing_r', 72 tris, color (0.00 0.54 0.35 / a 0.70)
+[  ok ]   target 1 VB pos x[-0.67..0.67] y[-0.65..1.31] z[-4.48..1.80] u[0.004..0.996]
+[  ok ]   untextured prim 74: node part 'rudder', 112 tris, color (0.00 0.00 0.00 / a 0.50)
+[  ok ] target 1 ready: 1024x1024 texture, 27374 tris
+[  ok ] stored verts 622432 -> referenced corners 394128 (36.7% dead)
+[  ok ] bbox [-7.61 -0.99 -7.55] .. [7.61 2.13 4.06]
+[  ok ] nodes with vehicle#<part> names: 122 / 193
+[  ok ]   target 0: 2048x2048  tris   60647  prims 57  img 0  
+[  ok ]   target 1: 1024x1024  tris   27374  prims 7  img 3  
+[  ok ]   target 2 VB pos x[-0.13..0.08] y[-0.58..1.14] z[-4.99..-1.97] u[0.002..0.998]
+[  ok ]   target 2: 512x512  tris    5844  prims 2  img 6  
+[  ok ] target 2 ready: 512x512 texture, 5844 tris
+[  ok ]   target 3: 1024x1024  tris   22728  prims 2  img 9  
+[  ok ]   target 4: 1024x1024  tris   13246  prims 4  img 12  
+[  ok ]   target 3 VB pos x[-0.70..0.70] y[-0.70..0.70] z[2.14..3.68] u[0.004..0.996]
+[  ok ] target 3 ready: 1024x1024 texture, 22728 tris
+[  ok ]   target 4 VB pos x[-7.36..7.36] y[-0.95..1.02] z[-5.63..1.18] u[0.009..0.995]
+[  ok ] target 4 ready: 1024x1024 texture, 13246 tris
+[  ok ] untextured geometry ready: 1537 tris
+[  ok ]   target 0 VB pos x[-7.61..7.61] y[-0.99..2.13] z[-7.53..4.06] u[0.001..0.999]
+[  ok ] target 0 ready: 2048x2048 texture, 60647 tris
+[  ok ]   target 1 VB pos x[-0.67..0.67] y[-0.65..1.31] z[-4.48..1.80] u[0.004..0.996]
+[  ok ] target 1 ready: 1024x1024 texture, 27374 tris
+[  ok ] painter ready (8 decal shapes)
+[  ok ]   target 2 VB pos x[-0.13..0.08] y[-0.58..1.14] z[-4.99..-1.97] u[0.002..0.998]
+[  ok ] target 2 ready: 512x512 texture, 5844 tris
+[  ok ]   target 3 VB pos x[-0.70..0.70] y[-0.70..0.70] z[2.14..3.68] u[0.004..0.996]
+[  ok ] target 3 ready: 1024x1024 texture, 22728 tris
+[  ok ]   target 4 VB pos x[-7.36..7.36] y[-0.95..1.02] z[-5.63..1.18] u[0.009..0.995]
+[  ok ] target 4 ready: 1024x1024 texture, 13246 tris
+[  ok ] untextured geometry ready: 1537 tris
+[  ok ] painter ready (8 decal shapes)
+[  ok ] bvh: 129839 tris / 46023 nodes
+[  ok ] paint target 0 ready: 2048x2048, 60647 tris
+[  ok ] paint target 1 ready: 1024x1024, 27374 tris
+[  ok ] paint target 2 ready: 512x512, 5844 tris
+[  ok ] bvh: 129839 tris / 46023 nodes
+[  ok ] paint target 3 ready: 1024x1024, 22728 tris
+[  ok ] paint target 4 ready: 1024x1024, 13246 tris
+[  ok ] paint target 0 ready: 2048x2048, 60647 tris
+[  ok ] paint target 1 ready: 1024x1024, 27374 tris
+[  ok ] paint target 2 ready: 512x512, 5844 tris
+[  ok ] paint target 3 ready: 1024x1024, 22728 tris
+[  ok ] paint target 4 ready: 1024x1024, 13246 tris
+[  ok ] nuklear backend ready: font C:\Windows\Fonts\segoeui.ttf + C:\Windows\Fonts\simhei.ttf @ 15px, atlas 1024x8192 R8 (21750 glyphs, 171 ms), CJK on (probes: 0 missing, 0 misaligned), ui scale 1.00
+[  ok ] nuklear backend ready: font C:\Windows\Fonts\segoeui.ttf + C:\Windows\Fonts\simhei.ttf @ 15px, atlas 1024x8192 R8 (21750 glyphs, 165 ms), CJK on (probes: 0 missing, 0 misaligned), ui scale 1.00
+[  ok ]   adapter[0] AMD Radeon(TM) Graphics  dedicated 3.97 GB
+[  ok ]   adapter[1] NVIDIA GeForce RTX 2080 Ti  dedicated 21.71 GB
+[  ok ]   adapter[2] NVIDIA GeForce RTX 4070  dedicated 11.73 GB
+[  ok ]   adapter[3] Microsoft Basic Render Driver  dedicated 0.00 GB
+[  ok ] adapter: NVIDIA GeForce RTX 4070  vram: 11.73 GB  FL: 0xb000  debug layer: off
+[  ok ] scene graph: 61 mesh instances under 193 nodes
+[  ok ] loaded samples/V-12D.glb: 129839 tris / 5 targets / 79 prims / 193 nodes
+[  ok ] triangles: 131376 authored, 129839 paintable, 1537 untextured (7 prims)
+[  ok ]   untextured prim 22: node part 'blister1', 105 tris, color (0.50 0.50 0.50 / a 0.10)
+[  ok ]   untextured prim 45: node part 'fuse', 690 tris, color (0.50 0.50 0.50 / a 0.10)
+[  ok ]   untextured prim 52: node part 'wing_l', 243 tris, color (0.50 0.50 0.50 / a 0.10)
+[  ok ]   untextured prim 53: node part 'wing_l', 72 tris, color (0.63 0.00 0.00 / a 0.70)
+[  ok ]   untextured prim 63: node part 'wing_r', 243 tris, color (0.50 0.50 0.50 / a 0.10)
+[  ok ]   untextured prim 64: node part 'wing_r', 72 tris, color (0.00 0.54 0.35 / a 0.70)
+[  ok ]   untextured prim 74: node part 'rudder', 112 tris, color (0.00 0.00 0.00 / a 0.50)
+[  ok ] stored verts 622432 -> referenced corners 394128 (36.7% dead)
+[  ok ] bbox [-7.61 -0.99 -7.55] .. [7.61 2.13 4.06]
+[  ok ] nodes with vehicle#<part> names: 122 / 193
+[  ok ]   target 0: 2048x2048  tris   60647  prims 57  img 0  
+[  ok ]   target 1: 1024x1024  tris   27374  prims 7  img 3  
+[  ok ]   target 2: 512x512  tris    5844  prims 2  img 6  
+[  ok ]   target 3: 1024x1024  tris   22728  prims 2  img 9  
+[  ok ]   target 4: 1024x1024  tris   13246  prims 4  img 12  
+[  ok ]   target 0 VB pos x[-7.61..7.61] y[-0.99..2.13] z[-7.53..4.06] u[0.001..0.999]
+[  ok ] target 0 ready: 2048x2048 texture, 60647 tris
+[  ok ]   target 1 VB pos x[-0.67..0.67] y[-0.65..1.31] z[-4.48..1.80] u[0.004..0.996]
+[  ok ] target 1 ready: 1024x1024 texture, 27374 tris
+[  ok ]   target 2 VB pos x[-0.13..0.08] y[-0.58..1.14] z[-4.99..-1.97] u[0.002..0.998]
+[  ok ] target 2 ready: 512x512 texture, 5844 tris
+[  ok ]   target 3 VB pos x[-0.70..0.70] y[-0.70..0.70] z[2.14..3.68] u[0.004..0.996]
+[  ok ] target 3 ready: 1024x1024 texture, 22728 tris
+[  ok ]   target 4 VB pos x[-7.36..7.36] y[-0.95..1.02] z[-5.63..1.18] u[0.009..0.995]
+[  ok ] target 4 ready: 1024x1024 texture, 13246 tris
+[  ok ] untextured geometry ready: 1537 tris
+[  ok ] painter ready (8 decal shapes)
+[  ok ] bvh: 129839 tris / 46023 nodes
+[  ok ] paint target 0 ready: 2048x2048, 60647 tris
+[  ok ] paint target 1 ready: 1024x1024, 27374 tris
+[  ok ] paint target 2 ready: 512x512, 5844 tris
+[  ok ] paint target 3 ready: 1024x1024, 22728 tris
+[  ok ] paint target 4 ready: 1024x1024, 13246 tris
+[  ok ] nuklear backend ready: font C:\Windows\Fonts\segoeui.ttf + C:\Windows\Fonts\simhei.ttf @ 15px, atlas 1024x8192 R8 (21750 glyphs, 164 ms), CJK on (probes: 0 missing, 0 misaligned), ui scale 1.00
+[  ok ] decal image imported: ComfyUI_00002_.png native 1024x1024 -> stored 1024x1024 (mipped) slot 0
+[  ok ]   adapter[0] AMD Radeon(TM) Graphics  dedicated 3.97 GB
+[  ok ]   adapter[1] NVIDIA GeForce RTX 2080 Ti  dedicated 21.71 GB
+[  ok ]   adapter[2] NVIDIA GeForce RTX 4070  dedicated 11.73 GB
+[  ok ]   adapter[3] Microsoft Basic Render Driver  dedicated 0.00 GB
+[  ok ] adapter: NVIDIA GeForce RTX 4070  vram: 11.73 GB  FL: 0xb000  debug layer: off
+[  ok ] scene graph: 61 mesh instances under 193 nodes
+[  ok ] loaded samples/V-12D.glb: 129839 tris / 5 targets / 79 prims / 193 nodes
+[  ok ] triangles: 131376 authored, 129839 paintable, 1537 untextured (7 prims)
+[  ok ]   untextured prim 22: node part 'blister1', 105 tris, color (0.50 0.50 0.50 / a 0.10)
+[  ok ]   untextured prim 45: node part 'fuse', 690 tris, color (0.50 0.50 0.50 / a 0.10)
+[  ok ]   untextured prim 52: node part 'wing_l', 243 tris, color (0.50 0.50 0.50 / a 0.10)
+[  ok ]   untextured prim 53: node part 'wing_l', 72 tris, color (0.63 0.00 0.00 / a 0.70)
+[  ok ]   untextured prim 63: node part 'wing_r', 243 tris, color (0.50 0.50 0.50 / a 0.10)
+[  ok ]   untextured prim 64: node part 'wing_r', 72 tris, color (0.00 0.54 0.35 / a 0.70)
+[  ok ]   untextured prim 74: node part 'rudder', 112 tris, color (0.00 0.00 0.00 / a 0.50)
+[  ok ] stored verts 622432 -> referenced corners 394128 (36.7% dead)
+[  ok ] bbox [-7.61 -0.99 -7.55] .. [7.61 2.13 4.06]
+[  ok ] nodes with vehicle#<part> names: 122 / 193
+[  ok ]   target 0: 2048x2048  tris   60647  prims 57  img 0  
+[  ok ]   target 1: 1024x1024  tris   27374  prims 7  img 3  
+[  ok ]   target 2: 512x512  tris    5844  prims 2  img 6  
+[  ok ]   target 3: 1024x1024  tris   22728  prims 2  img 9  
+[  ok ]   target 4: 1024x1024  tris   13246  prims 4  img 12  
+[  ok ]   target 0 VB pos x[-7.61..7.61] y[-0.99..2.13] z[-7.53..4.06] u[0.001..0.999]
+[  ok ] target 0 ready: 2048x2048 texture, 60647 tris
+[  ok ]   target 1 VB pos x[-0.67..0.67] y[-0.65..1.31] z[-4.48..1.80] u[0.004..0.996]
+[  ok ] target 1 ready: 1024x1024 texture, 27374 tris
+[  ok ]   target 2 VB pos x[-0.13..0.08] y[-0.58..1.14] z[-4.99..-1.97] u[0.002..0.998]
+[  ok ] target 2 ready: 512x512 texture, 5844 tris
+[  ok ]   target 3 VB pos x[-0.70..0.70] y[-0.70..0.70] z[2.14..3.68] u[0.004..0.996]
+[  ok ] target 3 ready: 1024x1024 texture, 22728 tris
+[  ok ]   target 4 VB pos x[-7.36..7.36] y[-0.95..1.02] z[-5.63..1.18] u[0.009..0.995]
+[  ok ] target 4 ready: 1024x1024 texture, 13246 tris
+[  ok ] untextured geometry ready: 1537 tris
+[  ok ] painter ready (8 decal shapes)
+[  ok ] bvh: 129839 tris / 46023 nodes
+[  ok ] paint target 0 ready: 2048x2048, 60647 tris
+[  ok ] paint target 1 ready: 1024x1024, 27374 tris
+[  ok ] paint target 2 ready: 512x512, 5844 tris
+[  ok ] paint target 3 ready: 1024x1024, 22728 tris
+[  ok ] paint target 4 ready: 1024x1024, 13246 tris
+[  ok ] --- selftest: paint / undo / export ---
+[  ok ] pick at screen centre: hit (target 0, tri 28380)
+[  ok ] paint LAYER has 43752 texel(s) with alpha>0
+[  ok ] stroke changed 43548 texel(s) of 4194304 (1.04%)
+[  ok ] stroke visible at the picked pixel: rgb(127,0,0)
+[  ok ] undo: byte-exact restore (0 texel(s) still differ)
+[  ok ] continuity: jump 1.96 world (66 px) needs >=9 stamps at 0.33r, got 10
+[  ok ] continuity: stroke endpoints 2/2 painted
+[  ok ] stamp cap: span 2.96 wants ~896 stamps at r=0.01, got 897
+[  ok ] live preview: 1577 composite texel(s) changed BEFORE stroke_end
+[  ok ] target 0: layer 1 added (2 total)
+[  ok ] target 0: layer 1 deleted (1 left)
+[  ok ] layers: red=1 add=1 blue-on-top=1 hide-restores-below=1 delete+history-clear=1
+[  ok ] camo layer changed 3237640 texel(s)
+[  ok ] decal-brush stroke wrote 29206 decal texel(s)
+[  ok ] decal stamp visible at the brushed pixel: rgb(127,127,127)
+[  ok ] decal undo: byte-exact restore (0 texel(s) still differ)
+[  ok ] decal image imported: selftest_decal.png native 64x64 -> stored 64x64 (mipped) slot 0
+[  ok ] custom decal tip import: slot 0
+[  ok ] custom tip stamped 27340 magenta texel(s)
+[  ok ] decal layer resolution: 2x atlas (edge capped at 4096)
+[  ok ] K=2 decal readback (downsampled to atlas) changed 2346 texel(s)
+[  ok ] decal layer resolution: 1x atlas (edge capped at 4096)
+[  ok ] wrote out/selftest_skin/selftest_skin.blk (5 rules)
+[ warn] [WARN] 'selftest_skin_tex1.dds' is 1024 px; base vehicle textures should be >= 2048
+[ warn] [WARN] 'selftest_skin_tex2.dds' is 512 px; base vehicle textures should be >= 2048
+[ warn] [WARN] 'selftest_skin_tex3.dds' is 1024 px; base vehicle textures should be >= 2048
+[ warn] [WARN] 'selftest_skin_tex4.dds' is 1024 px; base vehicle textures should be >= 2048
+[  ok ] export+validate exit 0 (warn-only is expected without a game template)
+[  ok ] scene graph: 61 mesh instances under 193 nodes
+[  ok ] loaded samples/V-12D.glb: 129839 tris / 5 targets / 79 prims / 193 nodes
+[  ok ]   target 0 VB pos x[-7.61..7.61] y[-0.99..2.13] z[-7.53..4.06] u[0.001..0.999]
+[  ok ] target 0 ready: 2048x2048 texture, 60647 tris
+[  ok ]   target 1 VB pos x[-0.67..0.67] y[-0.65..1.31] z[-4.48..1.80] u[0.004..0.996]
+[  ok ] target 1 ready: 1024x1024 texture, 27374 tris
+[  ok ]   target 2 VB pos x[-0.13..0.08] y[-0.58..1.14] z[-4.99..-1.97] u[0.002..0.998]
+[  ok ] target 2 ready: 512x512 texture, 5844 tris
+[  ok ]   target 3 VB pos x[-0.70..0.70] y[-0.70..0.70] z[2.14..3.68] u[0.004..0.996]
+[  ok ] target 3 ready: 1024x1024 texture, 22728 tris
+[  ok ]   target 4 VB pos x[-7.36..7.36] y[-0.95..1.02] z[-5.63..1.18] u[0.009..0.995]
+[  ok ] target 4 ready: 1024x1024 texture, 13246 tris
+[  ok ] untextured geometry ready: 1537 tris
+[  ok ] painter ready (8 decal shapes)
+[  ok ] bvh: 129839 tris / 46023 nodes
+[  ok ] paint target 0 ready: 2048x2048, 60647 tris
+[  ok ] paint target 1 ready: 1024x1024, 27374 tris
+[  ok ] paint target 2 ready: 512x512, 5844 tris
+[  ok ] paint target 3 ready: 1024x1024, 22728 tris
+[  ok ] paint target 4 ready: 1024x1024, 13246 tris
+[  ok ] triangles: 131376 authored, 129839 paintable, 1537 untextured (7 prims)
+[  ok ]   untextured prim 22: node part 'blister1', 105 tris, color (0.50 0.50 0.50 / a 0.10)
+[  ok ]   untextured prim 45: node part 'fuse', 690 tris, color (0.50 0.50 0.50 / a 0.10)
+[  ok ]   untextured prim 52: node part 'wing_l', 243 tris, color (0.50 0.50 0.50 / a 0.10)
+[  ok ]   untextured prim 53: node part 'wing_l', 72 tris, color (0.63 0.00 0.00 / a 0.70)
+[  ok ]   untextured prim 63: node part 'wing_r', 243 tris, color (0.50 0.50 0.50 / a 0.10)
+[  ok ]   untextured prim 64: node part 'wing_r', 72 tris, color (0.00 0.54 0.35 / a 0.70)
+[  ok ]   untextured prim 74: node part 'rudder', 112 tris, color (0.00 0.00 0.00 / a 0.50)
+[  ok ] stored verts 622432 -> referenced corners 394128 (36.7% dead)
+[  ok ] bbox [-7.61 -0.99 -7.55] .. [7.61 2.13 4.06]
+[  ok ] nodes with vehicle#<part> names: 122 / 193
+[  ok ]   target 0: 2048x2048  tris   60647  prims 57  img 0  
+[  ok ]   target 1: 1024x1024  tris   27374  prims 7  img 3  
+[  ok ]   target 2: 512x512  tris    5844  prims 2  img 6  
+[  ok ]   target 3: 1024x1024  tris   22728  prims 2  img 9  
+[  ok ]   target 4: 1024x1024  tris   13246  prims 4  img 12  
+[  ok ] model switched to samples/V-12D.glb (paint state and undo history reset)
+[  ok ] swap_model: ok
+[  ok ] after swap: pick at centre hit
+[  ok ] after swap: stroke plumbing begin=1 picks=12 moves=12 stamps=28
+[  ok ] after swap: stroke changed 20051 texel(s) on target 0
+[fail ] open 'samples/does-not-exist.glb' (gle=2)
+[fail ] model load failed: samples/does-not-exist.glb
+[  ok ] swap_model(bad path): rejected, pipeline still works
+[  ok ] nuklear backend ready: font C:\Windows\Fonts\segoeui.ttf + C:\Windows\Fonts\simhei.ttf @ 15px, atlas 1024x8192 R8 (21750 glyphs, 173 ms), CJK on (probes: 0 missing, 0 misaligned), ui scale 1.00
+[  ok ] ui: nkd3d_init ok
+[  ok ] ui cjk: atlas 1024x8192 R8, 21750 glyphs, face 'C:\Windows\Fonts\simhei.ttf', 169 locale codepoints: 0 misaligned, 0 missing
+[  ok ] utf round trip: 6 UTF-16 units, 16 UTF-8 bytes, 5 codepoints decoded
+[  ok ] name folding: vehicle 'v_12d', 4 rename(s), rules [v_12d_tex0.tga / body.tga / body_2.tga]
+[ warn] renamed for the game: 'V-12D_中文' -> 'v_12d'
+[ warn] renamed for the game: '车身_迷彩' -> 'v_12d_tex0'
+[ warn] renamed for the game: 'body_涂装' -> 'body'
+[ warn] renamed for the game: 'body_迷彩' -> 'body'
+[  ok ] wrote out/selftest_中文/v_12d.blk (3 rules)
+[ warn] [WARN] 'body.dds' is 1024 px; base vehicle textures should be >= 2048
+[ warn] [WARN] 'body_2.dds' is 512 px; base vehicle textures should be >= 2048
+[  ok ] cjk export folder: run_export rc=0 in 'out/selftest_中文', validator reported 2 issue(s)
+[  ok ]   validator[0] [WARN] 'body.dds' is 1024 px; base vehicle textures should be >= 2048
+[  ok ]   validator[1] [WARN] 'body_2.dds' is 512 px; base vehicle textures should be >= 2048
+[  ok ] obj: v=151215 vt=151215 vn=0 tris=131376 groups=76 objects=61 materials=9
+[  ok ] obj: vt v starts at -1.000 -> -v rule (this exporter writes -v_gltf)
+[  ok ] loaded samples/V-12D.obj: 129839 tris / 5 targets / 76 prims / 61 nodes
+[  ok ] obj parity: targets 5/5 tris 129839/129839 flat 1537/1537 bbox-drift 0.0000
+[fail ] samples/V-12D.stl: STL is a triangle soup -- no UVs, no materials, so it can never produce a paint target, and exporting against it would produce a skin the game cannot use. Export .glb/.gltf/.obj instead (gamemodels3d offers all three).
+[  ok ] stl refusal: rejected (no UVs/materials)
+[fail ] cgltf_parse failed for samples/V-12D.zip (14962557 bytes, starts 'PK.........2~]................textures/P') -- this is an UNEXTRACTED ZIP, not a model
+[  ok ] zip refusal: rejected (un-extracted ZIP detected)
+[  ok ] selftest: 0 failure(s)
+[  ok ]   adapter[0] AMD Radeon(TM) Graphics  dedicated 3.97 GB
+[  ok ]   adapter[1] NVIDIA GeForce RTX 2080 Ti  dedicated 21.71 GB
+[  ok ]   adapter[2] NVIDIA GeForce RTX 4070  dedicated 11.73 GB
+[  ok ]   adapter[3] Microsoft Basic Render Driver  dedicated 0.00 GB
+[  ok ] adapter: NVIDIA GeForce RTX 4070  vram: 11.73 GB  FL: 0xb000  debug layer: off
+[  ok ] scene graph: 61 mesh instances under 193 nodes
+[  ok ] loaded samples/V-12D.glb: 129839 tris / 5 targets / 79 prims / 193 nodes
+[  ok ] triangles: 131376 authored, 129839 paintable, 1537 untextured (7 prims)
+[  ok ]   untextured prim 22: node part 'blister1', 105 tris, color (0.50 0.50 0.50 / a 0.10)
+[  ok ]   untextured prim 45: node part 'fuse', 690 tris, color (0.50 0.50 0.50 / a 0.10)
+[  ok ]   untextured prim 52: node part 'wing_l', 243 tris, color (0.50 0.50 0.50 / a 0.10)
+[  ok ]   untextured prim 53: node part 'wing_l', 72 tris, color (0.63 0.00 0.00 / a 0.70)
+[  ok ]   untextured prim 63: node part 'wing_r', 243 tris, color (0.50 0.50 0.50 / a 0.10)
+[  ok ]   untextured prim 64: node part 'wing_r', 72 tris, color (0.00 0.54 0.35 / a 0.70)
+[  ok ]   untextured prim 74: node part 'rudder', 112 tris, color (0.00 0.00 0.00 / a 0.50)
+[  ok ] stored verts 622432 -> referenced corners 394128 (36.7% dead)
+[  ok ] bbox [-7.61 -0.99 -7.55] .. [7.61 2.13 4.06]
+[  ok ] nodes with vehicle#<part> names: 122 / 193
+[  ok ]   target 0: 2048x2048  tris   60647  prims 57  img 0  
+[  ok ]   target 1: 1024x1024  tris   27374  prims 7  img 3  
+[  ok ]   target 2: 512x512  tris    5844  prims 2  img 6  
+[  ok ]   target 3: 1024x1024  tris   22728  prims 2  img 9  
+[  ok ]   target 4: 1024x1024  tris   13246  prims 4  img 12  
+[  ok ]   target 0 VB pos x[-7.61..7.61] y[-0.99..2.13] z[-7.53..4.06] u[0.001..0.999]
+[  ok ] target 0 ready: 2048x2048 texture, 60647 tris
+[  ok ]   target 1 VB pos x[-0.67..0.67] y[-0.65..1.31] z[-4.48..1.80] u[0.004..0.996]
+[  ok ] target 1 ready: 1024x1024 texture, 27374 tris
+[  ok ]   target 2 VB pos x[-0.13..0.08] y[-0.58..1.14] z[-4.99..-1.97] u[0.002..0.998]
+[  ok ] target 2 ready: 512x512 texture, 5844 tris
+[  ok ]   target 3 VB pos x[-0.70..0.70] y[-0.70..0.70] z[2.14..3.68] u[0.004..0.996]
+[  ok ] target 3 ready: 1024x1024 texture, 22728 tris
+[  ok ]   target 4 VB pos x[-7.36..7.36] y[-0.95..1.02] z[-5.63..1.18] u[0.009..0.995]
+[  ok ] target 4 ready: 1024x1024 texture, 13246 tris
+[  ok ] untextured geometry ready: 1537 tris
+[  ok ] painter ready (8 decal shapes)
+[  ok ] bvh: 129839 tris / 46023 nodes
+[  ok ] paint target 0 ready: 2048x2048, 60647 tris
+[  ok ] paint target 1 ready: 1024x1024, 27374 tris
+[  ok ] paint target 2 ready: 512x512, 5844 tris
+[  ok ] paint target 3 ready: 1024x1024, 22728 tris
+[  ok ] paint target 4 ready: 1024x1024, 13246 tris
+[  ok ] --- selftest: paint / undo / export ---
+[  ok ] pick at screen centre: hit (target 0, tri 28380)
+[  ok ] paint LAYER has 43752 texel(s) with alpha>0
+[  ok ] stroke changed 43548 texel(s) of 4194304 (1.04%)
+[  ok ] stroke visible at the picked pixel: rgb(127,0,0)
+[  ok ] undo: byte-exact restore (0 texel(s) still differ)
+[  ok ] continuity: jump 1.96 world (66 px) needs >=9 stamps at 0.33r, got 10
+[  ok ] continuity: stroke endpoints 2/2 painted
+[  ok ] stamp cap: span 2.96 wants ~896 stamps at r=0.01, got 897
+[  ok ] live preview: 1577 composite texel(s) changed BEFORE stroke_end
+[  ok ] target 0: layer 1 added (2 total)
+[  ok ] target 0: layer 1 deleted (1 left)
+[  ok ] layers: red=1 add=1 blue-on-top=1 hide-restores-below=1 delete+history-clear=1
+[  ok ] camo layer changed 3237640 texel(s)
+[  ok ] decal-brush stroke wrote 29206 decal texel(s)
+[  ok ] decal stamp visible at the brushed pixel: rgb(127,127,127)
+[  ok ] decal undo: byte-exact restore (0 texel(s) still differ)
+[  ok ] decal image imported: selftest_decal.png native 64x64 -> stored 64x64 (mipped) slot 0
+[  ok ] custom decal tip import: slot 0
+[  ok ] custom tip stamped 27340 magenta texel(s)
+[  ok ] decal layer resolution: 2x atlas (edge capped at 4096)
+[  ok ] K=2 decal readback (downsampled to atlas) changed 2346 texel(s)
+[  ok ]   adapter[0] AMD Radeon(TM) Graphics  dedicated 3.97 GB
+[  ok ]   adapter[1] NVIDIA GeForce RTX 2080 Ti  dedicated 21.71 GB
+[  ok ]   adapter[2] NVIDIA GeForce RTX 4070  dedicated 11.73 GB
+[  ok ]   adapter[3] Microsoft Basic Render Driver  dedicated 0.00 GB
+[  ok ] adapter: NVIDIA GeForce RTX 4070  vram: 11.73 GB  FL: 0xb000  debug layer: off
+[  ok ] scene graph: 61 mesh instances under 193 nodes
+[  ok ] loaded samples/V-12D.glb: 129839 tris / 5 targets / 79 prims / 193 nodes
+[  ok ] triangles: 131376 authored, 129839 paintable, 1537 untextured (7 prims)
+[  ok ]   untextured prim 22: node part 'blister1', 105 tris, color (0.50 0.50 0.50 / a 0.10)
+[  ok ]   untextured prim 45: node part 'fuse', 690 tris, color (0.50 0.50 0.50 / a 0.10)
+[  ok ]   untextured prim 52: node part 'wing_l', 243 tris, color (0.50 0.50 0.50 / a 0.10)
+[  ok ]   untextured prim 53: node part 'wing_l', 72 tris, color (0.63 0.00 0.00 / a 0.70)
+[  ok ]   untextured prim 63: node part 'wing_r', 243 tris, color (0.50 0.50 0.50 / a 0.10)
+[  ok ]   untextured prim 64: node part 'wing_r', 72 tris, color (0.00 0.54 0.35 / a 0.70)
+[  ok ]   untextured prim 74: node part 'rudder', 112 tris, color (0.00 0.00 0.00 / a 0.50)
+[  ok ] stored verts 622432 -> referenced corners 394128 (36.7% dead)
+[  ok ] bbox [-7.61 -0.99 -7.55] .. [7.61 2.13 4.06]
+[  ok ] nodes with vehicle#<part> names: 122 / 193
+[  ok ]   target 0: 2048x2048  tris   60647  prims 57  img 0  
+[  ok ]   target 1: 1024x1024  tris   27374  prims 7  img 3  
+[  ok ]   target 2: 512x512  tris    5844  prims 2  img 6  
+[  ok ]   target 3: 1024x1024  tris   22728  prims 2  img 9  
+[  ok ]   target 4: 1024x1024  tris   13246  prims 4  img 12  
+[  ok ] --- testing target 0: 2048x2048, 60647 triangles
+[  ok ]   adapter[0] AMD Radeon(TM) Graphics  dedicated 3.97 GB
+[  ok ]   adapter[1] NVIDIA GeForce RTX 2080 Ti  dedicated 21.71 GB
+[  ok ]   adapter[2] NVIDIA GeForce RTX 4070  dedicated 11.73 GB
+[  ok ]   adapter[3] Microsoft Basic Render Driver  dedicated 0.00 GB
+[  ok ] adapter: NVIDIA GeForce RTX 4070  vram: 11.73 GB  FL: 0xb000  debug layer: off
+[  ok ] scene graph: 61 mesh instances under 193 nodes
+[  ok ] loaded samples/V-12D.glb: 129839 tris / 5 targets / 79 prims / 193 nodes
+[  ok ] target 0 = 2048x2048, source decoded 2048x2048 ch=4
+[  ok ] source samples/textures/v_12d_c.jpg = 2048x2048 (channels 3)
+[  ok ] encoded: 12 mips, 5592432 bytes (10.67 bpp)
+[  ok ] dds: 5592560 bytes, magic=1 2048x2048 mips=12 fourcc=DXT5
+[  ok ]   adapter[0] AMD Radeon(TM) Graphics  dedicated 3.97 GB
+[  ok ]   adapter[1] NVIDIA GeForce RTX 2080 Ti  dedicated 21.71 GB
+[  ok ]   adapter[2] NVIDIA GeForce RTX 4070  dedicated 11.73 GB
+[  ok ]   adapter[3] Microsoft Basic Render Driver  dedicated 0.00 GB
+[  ok ] adapter: NVIDIA GeForce RTX 4070  vram: 11.73 GB  FL: 0xb000  debug layer: off
+[  ok ] scene graph: 61 mesh instances under 193 nodes
+[  ok ] loaded samples/V-12D.glb: 129839 tris / 5 targets / 79 prims / 193 nodes
+[  ok ]   target 0 CONSTANT-Z: noDSV=3237639 (77.2%)  withDSV=3237639 (77.2%)
+[  ok ]   target 0: nC=181941 vb.buf=000001540745bc20 vb.count=181941 ib.buf=0000015407437d60 ib.count=181941
+[  ok ]   target 0 depth ndc range [0.50905 .. 0.89009], w<=0 verts: 0
+[  ok ]   target 0 (2048x2048) uv[0.001..0.999,0.001..0.999] flatIdx=3237639(77.2%) flatNI=3237639(77.2%) front=3237639(77.2%) ambiguous=208546(6.44%)
+[  ok ]   target 1 CONSTANT-Z: noDSV=629852 (60.1%)  withDSV=629852 (60.1%)
+[  ok ]   target 1: nC=82122 vb.buf=0000015407420420 vb.count=82122 ib.buf=0000015407497da0 ib.count=82122
+[  ok ]   target 1 depth ndc range [0.67703 .. 0.83275], w<=0 verts: 0
+[  ok ]   target 1 (1024x1024) uv[0.004..0.996,0.004..0.997] flatIdx=629852(60.1%) flatNI=629853(60.1%) front=629853(60.1%) ambiguous=5582(0.89%)
+[  ok ]   target 2 CONSTANT-Z: noDSV=207395 (79.1%)  withDSV=207395 (79.1%)
+[  ok ]   target 2: nC=17532 vb.buf=00000154073cf320 vb.count=17532 ib.buf=000001540742eaa0 ib.count=17532
+[  ok ]   target 2 depth ndc range [0.76840 .. 0.84019], w<=0 verts: 0
+[  ok ]   target 2 (512x512) uv[0.002..0.998,0.002..0.999] flatIdx=207395(79.1%) flatNI=207395(79.1%) front=207395(79.1%) ambiguous=207395(100.00%)
+[  ok ]   target 3 CONSTANT-Z: noDSV=686650 (65.5%)  withDSV=686650 (65.5%)
+[  ok ]   target 3: nC=68184 vb.buf=0000015406feeda0 vb.count=68184 ib.buf=0000015407420420 ib.count=68184
+[  ok ]   target 3 depth ndc range [0.64070 .. 0.69530], w<=0 verts: 0
+[  ok ]   target 3 (1024x1024) uv[0.004..0.996,0.003..0.995] flatIdx=686650(65.5%) flatNI=686650(65.5%) front=686650(65.5%) ambiguous=86923(12.66%)
+[  ok ]   target 4 CONSTANT-Z: noDSV=492963 (47.0%)  withDSV=492963 (47.0%)
+[  ok ]   target 4: nC=39738 vb.buf=000001540749f2e0 vb.count=39738 ib.buf=0000015407313e60 ib.count=39738
+[  ok ]   target 4 depth ndc range [0.51068 .. 0.87760], w<=0 verts: 0
+[  ok ]   target 4 (1024x1024) uv[0.009..0.995,0.004..0.990] flatIdx=492963(47.0%) flatNI=492963(47.0%) front=492963(47.0%) ambiguous=268201(54.41%)
+[  ok ] most ambiguous target: 2 (100.00% of covered texels)
+[  ok ]   brush anchored on ambiguous texel (26,1): prims 19/48, surface sep 2.452, r=3.680
+[  ok ]   adapter[0] AMD Radeon(TM) Graphics  dedicated 3.97 GB
+[  ok ]   adapter[1] NVIDIA GeForce RTX 2080 Ti  dedicated 21.71 GB
+[  ok ]   adapter[2] NVIDIA GeForce RTX 4070  dedicated 11.73 GB
+[  ok ]   adapter[3] Microsoft Basic Render Driver  dedicated 0.00 GB
+[  ok ] adapter: NVIDIA GeForce RTX 4070  vram: 11.73 GB  FL: 0xb000  debug layer: off
+[  ok ] scene graph: 61 mesh instances under 193 nodes
+[  ok ] loaded samples/V-12D.glb: 129839 tris / 5 targets / 79 prims / 193 nodes
+[  ok ] triangles: 131376 authored, 129839 paintable, 1537 untextured (7 prims)
+[  ok ]   untextured prim 22: node part 'blister1', 105 tris, color (0.50 0.50 0.50 / a 0.10)
+[  ok ]   untextured prim 45: node part 'fuse', 690 tris, color (0.50 0.50 0.50 / a 0.10)
+[  ok ]   untextured prim 52: node part 'wing_l', 243 tris, color (0.50 0.50 0.50 / a 0.10)
+[  ok ]   untextured prim 53: node part 'wing_l', 72 tris, color (0.63 0.00 0.00 / a 0.70)
+[  ok ]   untextured prim 63: node part 'wing_r', 243 tris, color (0.50 0.50 0.50 / a 0.10)
+[  ok ]   untextured prim 64: node part 'wing_r', 72 tris, color (0.00 0.54 0.35 / a 0.70)
+[  ok ]   untextured prim 74: node part 'rudder', 112 tris, color (0.00 0.00 0.00 / a 0.50)
+[  ok ] stored verts 622432 -> referenced corners 394128 (36.7% dead)
+[  ok ] bbox [-7.61 -0.99 -7.55] .. [7.61 2.13 4.06]
+[  ok ] nodes with vehicle#<part> names: 122 / 193
+[  ok ]   target 0: 2048x2048  tris   60647  prims 57  img 0  
+[  ok ]   target 1: 1024x1024  tris   27374  prims 7  img 3  
+[  ok ]   target 2: 512x512  tris    5844  prims 2  img 6  
+[  ok ]   target 3: 1024x1024  tris   22728  prims 2  img 9  
+[  ok ]   target 4: 1024x1024  tris   13246  prims 4  img 12  
+[  ok ]   target 0 VB pos x[-7.61..7.61] y[-0.99..2.13] z[-7.53..4.06] u[0.001..0.999]
+[  ok ] target 0 ready: 2048x2048 texture, 60647 tris
+[  ok ]   target 1 VB pos x[-0.67..0.67] y[-0.65..1.31] z[-4.48..1.80] u[0.004..0.996]
+[  ok ] target 1 ready: 1024x1024 texture, 27374 tris
+[  ok ]   target 2 VB pos x[-0.13..0.08] y[-0.58..1.14] z[-4.99..-1.97] u[0.002..0.998]
+[  ok ] target 2 ready: 512x512 texture, 5844 tris
+[  ok ]   target 3 VB pos x[-0.70..0.70] y[-0.70..0.70] z[2.14..3.68] u[0.004..0.996]
+[  ok ] target 3 ready: 1024x1024 texture, 22728 tris
+[  ok ]   target 4 VB pos x[-7.36..7.36] y[-0.95..1.02] z[-5.63..1.18] u[0.009..0.995]
+[  ok ] target 4 ready: 1024x1024 texture, 13246 tris
+[  ok ] untextured geometry ready: 1537 tris
+[  ok ] painter ready (8 decal shapes)
+[  ok ] bvh: 129839 tris / 46023 nodes
+[  ok ] paint target 0 ready: 2048x2048, 60647 tris
+[  ok ] paint target 1 ready: 1024x1024, 27374 tris
+[  ok ] paint target 2 ready: 512x512, 5844 tris
+[  ok ] paint target 3 ready: 1024x1024, 22728 tris
+[  ok ] paint target 4 ready: 1024x1024, 13246 tris
+[  ok ] nuklear backend ready: font C:\Windows\Fonts\segoeui.ttf + C:\Windows\Fonts\simhei.ttf @ 15px, atlas 1024x8192 R8 (21750 glyphs, 177 ms), CJK on (probes: 0 missing, 0 misaligned), ui scale 1.00
+[  ok ] headless: 1 frame(s) at 1.88 ms/frame (532.5 fps)
+[  ok ] non-background coverage: 28.4% of the frame
+[  ok ] wrote out/x.png (1280x800)
+[  ok ]   adapter[0] AMD Radeon(TM) Graphics  dedicated 3.97 GB
+[  ok ]   adapter[1] NVIDIA GeForce RTX 2080 Ti  dedicated 21.71 GB
+[  ok ]   adapter[2] NVIDIA GeForce RTX 4070  dedicated 11.73 GB
+[  ok ]   adapter[3] Microsoft Basic Render Driver  dedicated 0.00 GB
+[  ok ] adapter: NVIDIA GeForce RTX 4070  vram: 11.73 GB  FL: 0xb000  debug layer: off
+[  ok ] scene graph: 61 mesh instances under 193 nodes
+[  ok ] loaded samples/V-12D.glb: 129839 tris / 5 targets / 79 prims / 193 nodes
+[  ok ] triangles: 131376 authored, 129839 paintable, 1537 untextured (7 prims)
+[  ok ]   untextured prim 22: node part 'blister1', 105 tris, color (0.50 0.50 0.50 / a 0.10)
+[  ok ]   untextured prim 45: node part 'fuse', 690 tris, color (0.50 0.50 0.50 / a 0.10)
+[  ok ]   untextured prim 52: node part 'wing_l', 243 tris, color (0.50 0.50 0.50 / a 0.10)
+[  ok ]   untextured prim 53: node part 'wing_l', 72 tris, color (0.63 0.00 0.00 / a 0.70)
+[  ok ]   untextured prim 63: node part 'wing_r', 243 tris, color (0.50 0.50 0.50 / a 0.10)
+[  ok ]   untextured prim 64: node part 'wing_r', 72 tris, color (0.00 0.54 0.35 / a 0.70)
+[  ok ]   untextured prim 74: node part 'rudder', 112 tris, color (0.00 0.00 0.00 / a 0.50)
+[  ok ] stored verts 622432 -> referenced corners 394128 (36.7% dead)
+[  ok ] bbox [-7.61 -0.99 -7.55] .. [7.61 2.13 4.06]
+[  ok ] nodes with vehicle#<part> names: 122 / 193
+[  ok ]   target 0: 2048x2048  tris   60647  prims 57  img 0  
+[  ok ]   target 1: 1024x1024  tris   27374  prims 7  img 3  
+[  ok ]   target 2: 512x512  tris    5844  prims 2  img 6  
+[  ok ]   target 3: 1024x1024  tris   22728  prims 2  img 9  
+[  ok ]   target 4: 1024x1024  tris   13246  prims 4  img 12  
+[  ok ]   target 0 VB pos x[-7.61..7.61] y[-0.99..2.13] z[-7.53..4.06] u[0.001..0.999]
+[  ok ] target 0 ready: 2048x2048 texture, 60647 tris
+[  ok ]   target 1 VB pos x[-0.67..0.67] y[-0.65..1.31] z[-4.48..1.80] u[0.004..0.996]
+[  ok ] target 1 ready: 1024x1024 texture, 27374 tris
+[  ok ]   target 2 VB pos x[-0.13..0.08] y[-0.58..1.14] z[-4.99..-1.97] u[0.002..0.998]
+[  ok ] target 2 ready: 512x512 texture, 5844 tris
+[  ok ]   target 3 VB pos x[-0.70..0.70] y[-0.70..0.70] z[2.14..3.68] u[0.004..0.996]
+[  ok ] target 3 ready: 1024x1024 texture, 22728 tris
+[  ok ]   target 4 VB pos x[-7.36..7.36] y[-0.95..1.02] z[-5.63..1.18] u[0.009..0.995]
+[  ok ] target 4 ready: 1024x1024 texture, 13246 tris
+[  ok ] untextured geometry ready: 1537 tris
+[  ok ] painter ready (8 decal shapes)
+[  ok ] bvh: 129839 tris / 46023 nodes
+[  ok ] paint target 0 ready: 2048x2048, 60647 tris
+[  ok ] paint target 1 ready: 1024x1024, 27374 tris
+[  ok ] paint target 2 ready: 512x512, 5844 tris
+[  ok ] paint target 3 ready: 1024x1024, 22728 tris
+[  ok ] paint target 4 ready: 1024x1024, 13246 tris
+[  ok ] --- selftest: paint / undo / export ---
+[  ok ] pick at screen centre: hit (target 0, tri 28380)
+[  ok ] paint LAYER has 43752 texel(s) with alpha>0
+[  ok ] stroke changed 43548 texel(s) of 4194304 (1.04%)
+[  ok ] stroke visible at the picked pixel: rgb(127,0,0)
+[  ok ] undo: byte-exact restore (0 texel(s) still differ)
+[  ok ] continuity: jump 1.96 world (66 px) needs >=9 stamps at 0.33r, got 10
+[  ok ] continuity: stroke endpoints 2/2 painted
+[  ok ] stamp cap: span 2.96 wants ~896 stamps at r=0.01, got 897
+[  ok ] live preview: 1577 composite texel(s) changed BEFORE stroke_end
+[  ok ] target 0: layer 1 added (2 total)
+[  ok ] target 0: layer 1 deleted (1 left)
+[  ok ] layers: red=1 add=1 blue-on-top=1 hide-restores-below=1 delete+history-clear=1
+[  ok ] camo layer changed 3237640 texel(s)
+[  ok ] decal-brush stroke wrote 29206 decal texel(s)
+[  ok ] decal stamp visible at the brushed pixel: rgb(127,127,127)
+[  ok ] decal undo: byte-exact restore (0 texel(s) still differ)
+[  ok ] decal image imported: selftest_decal.png native 64x64 -> stored 64x64 (mipped) slot 0
+[  ok ] custom decal tip import: slot 0
+[  ok ] custom tip stamped 27340 magenta texel(s)
+[  ok ] decal layer resolution: 2x atlas (edge capped at 4096)
+[  ok ] K=2 decal readback (downsampled to atlas) changed 2346 texel(s)
+[  ok ]   adapter[0] AMD Radeon(TM) Graphics  dedicated 3.97 GB
+[  ok ]   adapter[1] NVIDIA GeForce RTX 2080 Ti  dedicated 21.71 GB
+[  ok ]   adapter[2] NVIDIA GeForce RTX 4070  dedicated 11.73 GB
+[  ok ]   adapter[3] Microsoft Basic Render Driver  dedicated 0.00 GB
+[  ok ] adapter: NVIDIA GeForce RTX 4070  vram: 11.73 GB  FL: 0xb000  debug layer: off
+[  ok ] scene graph: 61 mesh instances under 193 nodes
+[  ok ] loaded samples/V-12D.glb: 129839 tris / 5 targets / 79 prims / 193 nodes
+[  ok ] triangles: 131376 authored, 129839 paintable, 1537 untextured (7 prims)
+[  ok ]   untextured prim 22: node part 'blister1', 105 tris, color (0.50 0.50 0.50 / a 0.10)
+[  ok ]   untextured prim 45: node part 'fuse', 690 tris, color (0.50 0.50 0.50 / a 0.10)
+[  ok ]   untextured prim 52: node part 'wing_l', 243 tris, color (0.50 0.50 0.50 / a 0.10)
+[  ok ]   untextured prim 53: node part 'wing_l', 72 tris, color (0.63 0.00 0.00 / a 0.70)
+[  ok ]   untextured prim 63: node part 'wing_r', 243 tris, color (0.50 0.50 0.50 / a 0.10)
+[  ok ]   untextured prim 64: node part 'wing_r', 72 tris, color (0.00 0.54 0.35 / a 0.70)
+[  ok ]   untextured prim 74: node part 'rudder', 112 tris, color (0.00 0.00 0.00 / a 0.50)
+[  ok ] stored verts 622432 -> referenced corners 394128 (36.7% dead)
+[  ok ] bbox [-7.61 -0.99 -7.55] .. [7.61 2.13 4.06]
+[  ok ] nodes with vehicle#<part> names: 122 / 193
+[  ok ]   target 0: 2048x2048  tris   60647  prims 57  img 0  
+[  ok ]   target 1: 1024x1024  tris   27374  prims 7  img 3  
+[  ok ]   target 2: 512x512  tris    5844  prims 2  img 6  
+[  ok ]   target 3: 1024x1024  tris   22728  prims 2  img 9  
+[  ok ]   target 4: 1024x1024  tris   13246  prims 4  img 12  
+[  ok ]   target 0 VB pos x[-7.61..7.61] y[-0.99..2.13] z[-7.53..4.06] u[0.001..0.999]
+[  ok ] target 0 ready: 2048x2048 texture, 60647 tris
+[  ok ]   target 1 VB pos x[-0.67..0.67] y[-0.65..1.31] z[-4.48..1.80] u[0.004..0.996]
+[  ok ] target 1 ready: 1024x1024 texture, 27374 tris
+[  ok ]   target 2 VB pos x[-0.13..0.08] y[-0.58..1.14] z[-4.99..-1.97] u[0.002..0.998]
+[  ok ] target 2 ready: 512x512 texture, 5844 tris
+[  ok ]   target 3 VB pos x[-0.70..0.70] y[-0.70..0.70] z[2.14..3.68] u[0.004..0.996]
+[  ok ] target 3 ready: 1024x1024 texture, 22728 tris
+[  ok ]   target 4 VB pos x[-7.36..7.36] y[-0.95..1.02] z[-5.63..1.18] u[0.009..0.995]
+[  ok ] target 4 ready: 1024x1024 texture, 13246 tris
+[  ok ] untextured geometry ready: 1537 tris
+[  ok ] painter ready (8 decal shapes)
+[  ok ] bvh: 129839 tris / 46023 nodes
+[  ok ] paint target 0 ready: 2048x2048, 60647 tris
+[  ok ] paint target 1 ready: 1024x1024, 27374 tris
+[  ok ] paint target 2 ready: 512x512, 5844 tris
+[  ok ] paint target 3 ready: 1024x1024, 22728 tris
+[  ok ] paint target 4 ready: 1024x1024, 13246 tris
+[  ok ] --- selftest: paint / undo / export ---
+[  ok ] pick at screen centre: hit (target 0, tri 28380)
+[  ok ] paint LAYER has 43752 texel(s) with alpha>0
+[  ok ] stroke changed 43548 texel(s) of 4194304 (1.04%)
+[  ok ] stroke visible at the picked pixel: rgb(127,0,0)
+[  ok ] undo: byte-exact restore (0 texel(s) still differ)
+[  ok ] continuity: jump 1.96 world (66 px) needs >=9 stamps at 0.33r, got 10
+[  ok ] continuity: stroke endpoints 2/2 painted
+[  ok ] stamp cap: span 2.96 wants ~896 stamps at r=0.01, got 897
+[  ok ] live preview: 1577 composite texel(s) changed BEFORE stroke_end
+[  ok ] target 0: layer 1 added (2 total)
+[  ok ] target 0: layer 1 deleted (1 left)
+[  ok ] layers: red=1 add=1 blue-on-top=1 hide-restores-below=1 delete+history-clear=1
+[  ok ] camo layer changed 3237640 texel(s)
+[  ok ] decal-brush stroke wrote 29206 decal texel(s)
+[  ok ] decal stamp visible at the brushed pixel: rgb(127,127,127)
+[  ok ] decal undo: byte-exact restore (0 texel(s) still differ)
+[  ok ] decal image imported: selftest_decal.png native 64x64 -> stored 64x64 (mipped) slot 0
+[  ok ] custom decal tip import: slot 0
+[  ok ] custom tip stamped 27340 magenta texel(s)
+[  ok ] decal layer resolution: 2x atlas (edge capped at 4096)
+[  ok ] K=2 decal readback (downsampled to atlas) changed 2346 texel(s)
+[  ok ]   adapter[0] AMD Radeon(TM) Graphics  dedicated 3.97 GB
+[  ok ]   adapter[1] NVIDIA GeForce RTX 2080 Ti  dedicated 21.71 GB
+[  ok ]   adapter[2] NVIDIA GeForce RTX 4070  dedicated 11.73 GB
+[  ok ]   adapter[3] Microsoft Basic Render Driver  dedicated 0.00 GB
+[  ok ] adapter: NVIDIA GeForce RTX 4070  vram: 11.73 GB  FL: 0xb000  debug layer: off
+[  ok ] scene graph: 61 mesh instances under 193 nodes
+[  ok ] loaded samples/V-12D.glb: 129839 tris / 5 targets / 79 prims / 193 nodes
+[  ok ] triangles: 131376 authored, 129839 paintable, 1537 untextured (7 prims)
+[  ok ]   untextured prim 22: node part 'blister1', 105 tris, color (0.50 0.50 0.50 / a 0.10)
+[  ok ]   untextured prim 45: node part 'fuse', 690 tris, color (0.50 0.50 0.50 / a 0.10)
+[  ok ]   untextured prim 52: node part 'wing_l', 243 tris, color (0.50 0.50 0.50 / a 0.10)
+[  ok ]   untextured prim 53: node part 'wing_l', 72 tris, color (0.63 0.00 0.00 / a 0.70)
+[  ok ]   untextured prim 63: node part 'wing_r', 243 tris, color (0.50 0.50 0.50 / a 0.10)
+[  ok ]   untextured prim 64: node part 'wing_r', 72 tris, color (0.00 0.54 0.35 / a 0.70)
+[  ok ]   untextured prim 74: node part 'rudder', 112 tris, color (0.00 0.00 0.00 / a 0.50)
+[  ok ] stored verts 622432 -> referenced corners 394128 (36.7% dead)
+[  ok ] bbox [-7.61 -0.99 -7.55] .. [7.61 2.13 4.06]
+[  ok ] nodes with vehicle#<part> names: 122 / 193
+[  ok ]   target 0: 2048x2048  tris   60647  prims 57  img 0  
+[  ok ]   target 1: 1024x1024  tris   27374  prims 7  img 3  
+[  ok ]   target 2: 512x512  tris    5844  prims 2  img 6  
+[  ok ]   target 3: 1024x1024  tris   22728  prims 2  img 9  
+[  ok ]   target 4: 1024x1024  tris   13246  prims 4  img 12  
+[  ok ]   target 0 VB pos x[-7.61..7.61] y[-0.99..2.13] z[-7.53..4.06] u[0.001..0.999]
+[  ok ] target 0 ready: 2048x2048 texture, 60647 tris
+[  ok ]   target 1 VB pos x[-0.67..0.67] y[-0.65..1.31] z[-4.48..1.80] u[0.004..0.996]
+[  ok ] target 1 ready: 1024x1024 texture, 27374 tris
+[  ok ]   target 2 VB pos x[-0.13..0.08] y[-0.58..1.14] z[-4.99..-1.97] u[0.002..0.998]
+[  ok ] target 2 ready: 512x512 texture, 5844 tris
+[  ok ]   target 3 VB pos x[-0.70..0.70] y[-0.70..0.70] z[2.14..3.68] u[0.004..0.996]
+[  ok ] target 3 ready: 1024x1024 texture, 22728 tris
+[  ok ]   target 4 VB pos x[-7.36..7.36] y[-0.95..1.02] z[-5.63..1.18] u[0.009..0.995]
+[  ok ] target 4 ready: 1024x1024 texture, 13246 tris
+[  ok ] untextured geometry ready: 1537 tris
+[  ok ] painter ready (8 decal shapes)
+[  ok ] bvh: 129839 tris / 46023 nodes
+[  ok ] paint target 0 ready: 2048x2048, 60647 tris
+[  ok ] paint target 1 ready: 1024x1024, 27374 tris
+[  ok ] paint target 2 ready: 512x512, 5844 tris
+[  ok ] paint target 3 ready: 1024x1024, 22728 tris
+[  ok ] paint target 4 ready: 1024x1024, 13246 tris
+[  ok ] --- selftest: paint / undo / export ---
+[  ok ] pick at screen centre: hit (target 0, tri 28380)
+[  ok ] paint LAYER has 43752 texel(s) with alpha>0
+[  ok ] stroke changed 43548 texel(s) of 4194304 (1.04%)
+[  ok ] stroke visible at the picked pixel: rgb(127,0,0)
+[  ok ] undo: byte-exact restore (0 texel(s) still differ)
+[  ok ] continuity: jump 1.96 world (66 px) needs >=9 stamps at 0.33r, got 10
+[  ok ] continuity: stroke endpoints 2/2 painted
+[  ok ] stamp cap: span 2.96 wants ~896 stamps at r=0.01, got 897
+[  ok ] live preview: 1577 composite texel(s) changed BEFORE stroke_end
+[  ok ] target 0: layer 1 added (2 total)
+[  ok ] target 0: layer 1 deleted (1 left)
+[  ok ] layers: red=1 add=1 blue-on-top=1 hide-restores-below=1 delete+history-clear=1
+[  ok ] camo layer changed 3237640 texel(s)
+[  ok ] decal-brush stroke wrote 29206 decal texel(s)
+[  ok ] decal stamp visible at the brushed pixel: rgb(127,127,127)
+[  ok ] decal undo: byte-exact restore (0 texel(s) still differ)
+[  ok ] decal image imported: selftest_decal.png native 64x64 -> stored 64x64 (mipped) slot 0
+[  ok ] custom decal tip import: slot 0
+[  ok ] custom tip stamped 27340 magenta texel(s)
+[  ok ] decal layer resolution: 2x atlas (edge capped at 4096)
+[  ok ] K=2 decal readback (downsampled to atlas) changed 2346 texel(s)
+[  ok ] decal layer resolution: 1x atlas (edge capped at 4096)
+[  ok ] wrote out/selftest_skin/selftest_skin.blk (5 rules)
+[ warn] [WARN] 'selftest_skin_tex1.dds' is 1024 px; base vehicle textures should be >= 2048
+[ warn] [WARN] 'selftest_skin_tex2.dds' is 512 px; base vehicle textures should be >= 2048
+[ warn] [WARN] 'selftest_skin_tex3.dds' is 1024 px; base vehicle textures should be >= 2048
+[ warn] [WARN] 'selftest_skin_tex4.dds' is 1024 px; base vehicle textures should be >= 2048
+[  ok ] export+validate exit 0 (warn-only is expected without a game template)
+[  ok ] scene graph: 61 mesh instances under 193 nodes
+[  ok ] loaded samples/V-12D.glb: 129839 tris / 5 targets / 79 prims / 193 nodes
+[  ok ]   target 0 VB pos x[-7.61..7.61] y[-0.99..2.13] z[-7.53..4.06] u[0.001..0.999]
+[  ok ] target 0 ready: 2048x2048 texture, 60647 tris
+[  ok ]   target 1 VB pos x[-0.67..0.67] y[-0.65..1.31] z[-4.48..1.80] u[0.004..0.996]
+[  ok ] target 1 ready: 1024x1024 texture, 27374 tris
+[  ok ]   target 2 VB pos x[-0.13..0.08] y[-0.58..1.14] z[-4.99..-1.97] u[0.002..0.998]
+[  ok ] target 2 ready: 512x512 texture, 5844 tris
+[  ok ]   target 3 VB pos x[-0.70..0.70] y[-0.70..0.70] z[2.14..3.68] u[0.004..0.996]
+[  ok ] target 3 ready: 1024x1024 texture, 22728 tris
+[  ok ]   target 4 VB pos x[-7.36..7.36] y[-0.95..1.02] z[-5.63..1.18] u[0.009..0.995]
+[  ok ] target 4 ready: 1024x1024 texture, 13246 tris
+[  ok ] untextured geometry ready: 1537 tris
+[  ok ] painter ready (8 decal shapes)
+[  ok ] bvh: 129839 tris / 46023 nodes
+[  ok ] paint target 0 ready: 2048x2048, 60647 tris
+[  ok ] paint target 1 ready: 1024x1024, 27374 tris
+[  ok ] paint target 2 ready: 512x512, 5844 tris
+[  ok ] paint target 3 ready: 1024x1024, 22728 tris
+[  ok ] paint target 4 ready: 1024x1024, 13246 tris
+[  ok ] triangles: 131376 authored, 129839 paintable, 1537 untextured (7 prims)
+[  ok ]   untextured prim 22: node part 'blister1', 105 tris, color (0.50 0.50 0.50 / a 0.10)
+[  ok ]   untextured prim 45: node part 'fuse', 690 tris, color (0.50 0.50 0.50 / a 0.10)
+[  ok ]   untextured prim 52: node part 'wing_l', 243 tris, color (0.50 0.50 0.50 / a 0.10)
+[  ok ]   untextured prim 53: node part 'wing_l', 72 tris, color (0.63 0.00 0.00 / a 0.70)
+[  ok ]   untextured prim 63: node part 'wing_r', 243 tris, color (0.50 0.50 0.50 / a 0.10)
+[  ok ]   untextured prim 64: node part 'wing_r', 72 tris, color (0.00 0.54 0.35 / a 0.70)
+[  ok ]   untextured prim 74: node part 'rudder', 112 tris, color (0.00 0.00 0.00 / a 0.50)
+[  ok ] stored verts 622432 -> referenced corners 394128 (36.7% dead)
+[  ok ] bbox [-7.61 -0.99 -7.55] .. [7.61 2.13 4.06]
+[  ok ] nodes with vehicle#<part> names: 122 / 193
+[  ok ]   target 0: 2048x2048  tris   60647  prims 57  img 0  
+[  ok ]   target 1: 1024x1024  tris   27374  prims 7  img 3  
+[  ok ]   target 2: 512x512  tris    5844  prims 2  img 6  
+[  ok ]   target 3: 1024x1024  tris   22728  prims 2  img 9  
+[  ok ]   target 4: 1024x1024  tris   13246  prims 4  img 12  
+[  ok ] model switched to samples/V-12D.glb (paint state and undo history reset)
+[  ok ] swap_model: ok
+[  ok ] after swap: pick at centre hit
+[  ok ] after swap: stroke plumbing begin=1 picks=12 moves=12 stamps=28
+[  ok ] after swap: stroke changed 20047 texel(s) on target 0
+[fail ] open 'samples/does-not-exist.glb' (gle=2)
+[fail ] model load failed: samples/does-not-exist.glb
+[  ok ] swap_model(bad path): rejected, pipeline still works
+[  ok ] nuklear backend ready: font C:\Windows\Fonts\segoeui.ttf + C:\Windows\Fonts\simhei.ttf @ 15px, atlas 1024x8192 R8 (21750 glyphs, 178 ms), CJK on (probes: 0 missing, 0 misaligned), ui scale 1.00
+[  ok ] ui: nkd3d_init ok
+[  ok ] ui cjk: atlas 1024x8192 R8, 21750 glyphs, face 'C:\Windows\Fonts\simhei.ttf', 169 locale codepoints: 0 misaligned, 0 missing
+[  ok ] utf round trip: 6 UTF-16 units, 16 UTF-8 bytes, 5 codepoints decoded
+[  ok ] name folding: vehicle 'v_12d', 4 rename(s), rules [v_12d_tex0.tga / body.tga / body_2.tga]
+[ warn] renamed for the game: 'V-12D_中文' -> 'v_12d'
+[ warn] renamed for the game: '车身_迷彩' -> 'v_12d_tex0'
+[ warn] renamed for the game: 'body_涂装' -> 'body'
+[ warn] renamed for the game: 'body_迷彩' -> 'body'
+[  ok ] wrote out/selftest_中文/v_12d.blk (3 rules)
+[ warn] [WARN] 'body.dds' is 1024 px; base vehicle textures should be >= 2048
+[ warn] [WARN] 'body_2.dds' is 512 px; base vehicle textures should be >= 2048
+[  ok ] cjk export folder: run_export rc=0 in 'out/selftest_中文', validator reported 2 issue(s)
+[  ok ]   validator[0] [WARN] 'body.dds' is 1024 px; base vehicle textures should be >= 2048
+[  ok ]   validator[1] [WARN] 'body_2.dds' is 512 px; base vehicle textures should be >= 2048
+[  ok ] obj: v=151215 vt=151215 vn=0 tris=131376 groups=76 objects=61 materials=9
+[  ok ] obj: vt v starts at -1.000 -> -v rule (this exporter writes -v_gltf)
+[  ok ] loaded samples/V-12D.obj: 129839 tris / 5 targets / 76 prims / 61 nodes
+[  ok ] obj parity: targets 5/5 tris 129839/129839 flat 1537/1537 bbox-drift 0.0000
+[fail ] samples/V-12D.stl: STL is a triangle soup -- no UVs, no materials, so it can never produce a paint target, and exporting against it would produce a skin the game cannot use. Export .glb/.gltf/.obj instead (gamemodels3d offers all three).
+[  ok ] stl refusal: rejected (no UVs/materials)
+[fail ] cgltf_parse failed for samples/V-12D.zip (14962557 bytes, starts 'PK.........2~]................textures/P') -- this is an UNEXTRACTED ZIP, not a model
+[  ok ] zip refusal: rejected (un-extracted ZIP detected)
+[  ok ] selftest: 0 failure(s)
+[  ok ]   adapter[0] AMD Radeon(TM) Graphics  dedicated 3.97 GB
+[  ok ]   adapter[1] NVIDIA GeForce RTX 2080 Ti  dedicated 21.71 GB
+[  ok ]   adapter[2] NVIDIA GeForce RTX 4070  dedicated 11.73 GB
+[  ok ]   adapter[3] Microsoft Basic Render Driver  dedicated 0.00 GB
+[  ok ] adapter: NVIDIA GeForce RTX 4070  vram: 11.73 GB  FL: 0xb000  debug layer: off
+[  ok ] scene graph: 61 mesh instances under 193 nodes
+[  ok ] loaded samples/V-12D.glb: 129839 tris / 5 targets / 79 prims / 193 nodes
+[  ok ] triangles: 131376 authored, 129839 paintable, 1537 untextured (7 prims)
+[  ok ]   untextured prim 22: node part 'blister1', 105 tris, color (0.50 0.50 0.50 / a 0.10)
+[  ok ]   untextured prim 45: node part 'fuse', 690 tris, color (0.50 0.50 0.50 / a 0.10)
+[  ok ]   untextured prim 52: node part 'wing_l', 243 tris, color (0.50 0.50 0.50 / a 0.10)
+[  ok ]   untextured prim 53: node part 'wing_l', 72 tris, color (0.63 0.00 0.00 / a 0.70)
+[  ok ]   untextured prim 63: node part 'wing_r', 243 tris, color (0.50 0.50 0.50 / a 0.10)
+[  ok ]   untextured prim 64: node part 'wing_r', 72 tris, color (0.00 0.54 0.35 / a 0.70)
+[  ok ]   untextured prim 74: node part 'rudder', 112 tris, color (0.00 0.00 0.00 / a 0.50)
+[  ok ] stored verts 622432 -> referenced corners 394128 (36.7% dead)
+[  ok ] bbox [-7.61 -0.99 -7.55] .. [7.61 2.13 4.06]
+[  ok ] nodes with vehicle#<part> names: 122 / 193
+[  ok ]   target 0: 2048x2048  tris   60647  prims 57  img 0  
+[  ok ]   target 1: 1024x1024  tris   27374  prims 7  img 3  
+[  ok ]   target 2: 512x512  tris    5844  prims 2  img 6  
+[  ok ]   target 3: 1024x1024  tris   22728  prims 2  img 9  
+[  ok ]   target 4: 1024x1024  tris   13246  prims 4  img 12  
+[  ok ]   target 0 VB pos x[-7.61..7.61] y[-0.99..2.13] z[-7.53..4.06] u[0.001..0.999]
+[  ok ] target 0 ready: 2048x2048 texture, 60647 tris
+[  ok ]   target 1 VB pos x[-0.67..0.67] y[-0.65..1.31] z[-4.48..1.80] u[0.004..0.996]
+[  ok ] target 1 ready: 1024x1024 texture, 27374 tris
+[  ok ]   target 2 VB pos x[-0.13..0.08] y[-0.58..1.14] z[-4.99..-1.97] u[0.002..0.998]
+[  ok ] target 2 ready: 512x512 texture, 5844 tris
+[  ok ]   target 3 VB pos x[-0.70..0.70] y[-0.70..0.70] z[2.14..3.68] u[0.004..0.996]
+[  ok ] target 3 ready: 1024x1024 texture, 22728 tris
+[  ok ]   target 4 VB pos x[-7.36..7.36] y[-0.95..1.02] z[-5.63..1.18] u[0.009..0.995]
+[  ok ] target 4 ready: 1024x1024 texture, 13246 tris
+[  ok ] untextured geometry ready: 1537 tris
+[  ok ] painter ready (8 decal shapes)
+[  ok ] bvh: 129839 tris / 46023 nodes
+[  ok ] paint target 0 ready: 2048x2048, 60647 tris
+[  ok ] paint target 1 ready: 1024x1024, 27374 tris
+[  ok ] paint target 2 ready: 512x512, 5844 tris
+[  ok ] paint target 3 ready: 1024x1024, 22728 tris
+[  ok ] paint target 4 ready: 1024x1024, 13246 tris
+[  ok ] --- selftest: paint / undo / export ---
+[  ok ] pick at screen centre: hit (target 0, tri 28380)
+[  ok ] paint LAYER has 43752 texel(s) with alpha>0
+[  ok ] stroke changed 43548 texel(s) of 4194304 (1.04%)
+[  ok ] stroke visible at the picked pixel: rgb(127,0,0)
+[  ok ] undo: byte-exact restore (0 texel(s) still differ)
+[  ok ] continuity: jump 1.96 world (66 px) needs >=9 stamps at 0.33r, got 10
+[  ok ] continuity: stroke endpoints 2/2 painted
+[  ok ] stamp cap: span 2.96 wants ~896 stamps at r=0.01, got 897
+[  ok ] live preview: 1577 composite texel(s) changed BEFORE stroke_end
+[  ok ] target 0: layer 1 added (2 total)
+[  ok ] target 0: layer 1 deleted (1 left)
+[  ok ] layers: red=1 add=1 blue-on-top=1 hide-restores-below=1 delete+history-clear=1
+[  ok ] camo layer changed 3237640 texel(s)
+[  ok ] decal-brush stroke wrote 29206 decal texel(s)
+[  ok ] decal stamp visible at the brushed pixel: rgb(127,127,127)
+[  ok ] decal undo: byte-exact restore (0 texel(s) still differ)
+[  ok ] decal image imported: selftest_decal.png native 64x64 -> stored 64x64 (mipped) slot 0
+[  ok ] custom decal tip import: slot 0
+[  ok ] custom tip stamped 27340 magenta texel(s)
+[  ok ] decal layer resolution: 2x atlas (edge capped at 4096)
+[  ok ] K=2 decal readback (downsampled to atlas) changed 2346 texel(s)
+[  ok ] decal layer resolution: 1x atlas (edge capped at 4096)
+[  ok ] wrote out/selftest_skin/selftest_skin.blk (5 rules)
+[ warn] [WARN] 'selftest_skin_tex1.dds' is 1024 px; base vehicle textures should be >= 2048
+[ warn] [WARN] 'selftest_skin_tex2.dds' is 512 px; base vehicle textures should be >= 2048
+[ warn] [WARN] 'selftest_skin_tex3.dds' is 1024 px; base vehicle textures should be >= 2048
+[ warn] [WARN] 'selftest_skin_tex4.dds' is 1024 px; base vehicle textures should be >= 2048
+[  ok ] export+validate exit 0 (warn-only is expected without a game template)
+[  ok ] scene graph: 61 mesh instances under 193 nodes
+[  ok ] loaded samples/V-12D.glb: 129839 tris / 5 targets / 79 prims / 193 nodes
+[  ok ]   target 0 VB pos x[-7.61..7.61] y[-0.99..2.13] z[-7.53..4.06] u[0.001..0.999]
+[  ok ] target 0 ready: 2048x2048 texture, 60647 tris
+[  ok ]   target 1 VB pos x[-0.67..0.67] y[-0.65..1.31] z[-4.48..1.80] u[0.004..0.996]
+[  ok ] target 1 ready: 1024x1024 texture, 27374 tris
+[  ok ]   target 2 VB pos x[-0.13..0.08] y[-0.58..1.14] z[-4.99..-1.97] u[0.002..0.998]
+[  ok ] target 2 ready: 512x512 texture, 5844 tris
+[  ok ]   target 3 VB pos x[-0.70..0.70] y[-0.70..0.70] z[2.14..3.68] u[0.004..0.996]
+[  ok ] target 3 ready: 1024x1024 texture, 22728 tris
+[  ok ]   target 4 VB pos x[-7.36..7.36] y[-0.95..1.02] z[-5.63..1.18] u[0.009..0.995]
+[  ok ] target 4 ready: 1024x1024 texture, 13246 tris
+[  ok ] untextured geometry ready: 1537 tris
+[  ok ] painter ready (8 decal shapes)
+[  ok ] bvh: 129839 tris / 46023 nodes
+[  ok ] paint target 0 ready: 2048x2048, 60647 tris
+[  ok ] paint target 1 ready: 1024x1024, 27374 tris
+[  ok ] paint target 2 ready: 512x512, 5844 tris
+[  ok ] paint target 3 ready: 1024x1024, 22728 tris
+[  ok ] paint target 4 ready: 1024x1024, 13246 tris
+[  ok ] triangles: 131376 authored, 129839 paintable, 1537 untextured (7 prims)
+[  ok ]   untextured prim 22: node part 'blister1', 105 tris, color (0.50 0.50 0.50 / a 0.10)
+[  ok ]   untextured prim 45: node part 'fuse', 690 tris, color (0.50 0.50 0.50 / a 0.10)
+[  ok ]   untextured prim 52: node part 'wing_l', 243 tris, color (0.50 0.50 0.50 / a 0.10)
+[  ok ]   untextured prim 53: node part 'wing_l', 72 tris, color (0.63 0.00 0.00 / a 0.70)
+[  ok ]   untextured prim 63: node part 'wing_r', 243 tris, color (0.50 0.50 0.50 / a 0.10)
+[  ok ]   untextured prim 64: node part 'wing_r', 72 tris, color (0.00 0.54 0.35 / a 0.70)
+[  ok ]   untextured prim 74: node part 'rudder', 112 tris, color (0.00 0.00 0.00 / a 0.50)
+[  ok ] stored verts 622432 -> referenced corners 394128 (36.7% dead)
+[  ok ] bbox [-7.61 -0.99 -7.55] .. [7.61 2.13 4.06]
+[  ok ] nodes with vehicle#<part> names: 122 / 193
+[  ok ]   target 0: 2048x2048  tris   60647  prims 57  img 0  
+[  ok ]   target 1: 1024x1024  tris   27374  prims 7  img 3  
+[  ok ]   target 2: 512x512  tris    5844  prims 2  img 6  
+[  ok ]   target 3: 1024x1024  tris   22728  prims 2  img 9  
+[  ok ]   target 4: 1024x1024  tris   13246  prims 4  img 12  
+[  ok ] model switched to samples/V-12D.glb (paint state and undo history reset)
+[  ok ] swap_model: ok
+[  ok ] after swap: pick at centre hit
+[  ok ] after swap: stroke plumbing begin=1 picks=12 moves=12 stamps=28
+[  ok ] after swap: stroke changed 20051 texel(s) on target 0
+[fail ] open 'samples/does-not-exist.glb' (gle=2)
+[fail ] model load failed: samples/does-not-exist.glb
+[  ok ] swap_model(bad path): rejected, pipeline still works
+[  ok ] nuklear backend ready: font C:\Windows\Fonts\segoeui.ttf + C:\Windows\Fonts\simhei.ttf @ 15px, atlas 1024x8192 R8 (21750 glyphs, 169 ms), CJK on (probes: 0 missing, 0 misaligned), ui scale 1.00
+[  ok ] ui: nkd3d_init ok
+[  ok ] ui cjk: atlas 1024x8192 R8, 21750 glyphs, face 'C:\Windows\Fonts\simhei.ttf', 169 locale codepoints: 0 misaligned, 0 missing
+[  ok ] utf round trip: 6 UTF-16 units, 16 UTF-8 bytes, 5 codepoints decoded
+[  ok ] name folding: vehicle 'v_12d', 4 rename(s), rules [v_12d_tex0.tga / body.tga / body_2.tga]
+[ warn] renamed for the game: 'V-12D_中文' -> 'v_12d'
+[ warn] renamed for the game: '车身_迷彩' -> 'v_12d_tex0'
+[ warn] renamed for the game: 'body_涂装' -> 'body'
+[ warn] renamed for the game: 'body_迷彩' -> 'body'
+[  ok ] wrote out/selftest_中文/v_12d.blk (3 rules)
+[ warn] [WARN] 'body.dds' is 1024 px; base vehicle textures should be >= 2048
+[ warn] [WARN] 'body_2.dds' is 512 px; base vehicle textures should be >= 2048
+[  ok ] cjk export folder: run_export rc=0 in 'out/selftest_中文', validator reported 2 issue(s)
+[  ok ]   validator[0] [WARN] 'body.dds' is 1024 px; base vehicle textures should be >= 2048
+[  ok ]   validator[1] [WARN] 'body_2.dds' is 512 px; base vehicle textures should be >= 2048
+[  ok ] obj: v=151215 vt=151215 vn=0 tris=131376 groups=76 objects=61 materials=9
+[  ok ] obj: vt v starts at -1.000 -> -v rule (this exporter writes -v_gltf)
+[  ok ] loaded samples/V-12D.obj: 129839 tris / 5 targets / 76 prims / 61 nodes
+[  ok ] obj parity: targets 5/5 tris 129839/129839 flat 1537/1537 bbox-drift 0.0000
+[fail ] samples/V-12D.stl: STL is a triangle soup -- no UVs, no materials, so it can never produce a paint target, and exporting against it would produce a skin the game cannot use. Export .glb/.gltf/.obj instead (gamemodels3d offers all three).
+[  ok ] stl refusal: rejected (no UVs/materials)
+[fail ] cgltf_parse failed for samples/V-12D.zip (14962557 bytes, starts 'PK.........2~]................textures/P') -- this is an UNEXTRACTED ZIP, not a model
+[  ok ] zip refusal: rejected (un-extracted ZIP detected)
+[  ok ] selftest: 0 failure(s)
+[  ok ]   adapter[0] AMD Radeon(TM) Graphics  dedicated 3.97 GB
+[  ok ]   adapter[1] NVIDIA GeForce RTX 2080 Ti  dedicated 21.71 GB
+[  ok ]   adapter[2] NVIDIA GeForce RTX 4070  dedicated 11.73 GB
+[  ok ]   adapter[3] Microsoft Basic Render Driver  dedicated 0.00 GB
+[  ok ] adapter: NVIDIA GeForce RTX 4070  vram: 11.73 GB  FL: 0xb000  debug layer: off
+[  ok ] scene graph: 61 mesh instances under 193 nodes
+[  ok ] loaded samples/V-12D.glb: 129839 tris / 5 targets / 79 prims / 193 nodes
+[  ok ] triangles: 131376 authored, 129839 paintable, 1537 untextured (7 prims)
+[  ok ]   untextured prim 22: node part 'blister1', 105 tris, color (0.50 0.50 0.50 / a 0.10)
+[  ok ]   untextured prim 45: node part 'fuse', 690 tris, color (0.50 0.50 0.50 / a 0.10)
+[  ok ]   untextured prim 52: node part 'wing_l', 243 tris, color (0.50 0.50 0.50 / a 0.10)
+[  ok ]   untextured prim 53: node part 'wing_l', 72 tris, color (0.63 0.00 0.00 / a 0.70)
+[  ok ]   untextured prim 63: node part 'wing_r', 243 tris, color (0.50 0.50 0.50 / a 0.10)
+[  ok ]   untextured prim 64: node part 'wing_r', 72 tris, color (0.00 0.54 0.35 / a 0.70)
+[  ok ]   untextured prim 74: node part 'rudder', 112 tris, color (0.00 0.00 0.00 / a 0.50)
+[  ok ] stored verts 622432 -> referenced corners 394128 (36.7% dead)
+[  ok ] bbox [-7.61 -0.99 -7.55] .. [7.61 2.13 4.06]
+[  ok ] nodes with vehicle#<part> names: 122 / 193
+[  ok ]   target 0: 2048x2048  tris   60647  prims 57  img 0  
+[  ok ]   target 1: 1024x1024  tris   27374  prims 7  img 3  
+[  ok ]   target 2: 512x512  tris    5844  prims 2  img 6  
+[  ok ]   target 3: 1024x1024  tris   22728  prims 2  img 9  
+[  ok ]   target 4: 1024x1024  tris   13246  prims 4  img 12  
+[  ok ]   target 0 VB pos x[-7.61..7.61] y[-0.99..2.13] z[-7.53..4.06] u[0.001..0.999]
+[  ok ] target 0 ready: 2048x2048 texture, 60647 tris
+[  ok ]   target 1 VB pos x[-0.67..0.67] y[-0.65..1.31] z[-4.48..1.80] u[0.004..0.996]
+[  ok ] target 1 ready: 1024x1024 texture, 27374 tris
+[  ok ]   target 2 VB pos x[-0.13..0.08] y[-0.58..1.14] z[-4.99..-1.97] u[0.002..0.998]
+[  ok ] target 2 ready: 512x512 texture, 5844 tris
+[  ok ]   target 3 VB pos x[-0.70..0.70] y[-0.70..0.70] z[2.14..3.68] u[0.004..0.996]
+[  ok ] target 3 ready: 1024x1024 texture, 22728 tris
+[  ok ]   target 4 VB pos x[-7.36..7.36] y[-0.95..1.02] z[-5.63..1.18] u[0.009..0.995]
+[  ok ] target 4 ready: 1024x1024 texture, 13246 tris
+[  ok ] untextured geometry ready: 1537 tris
+[  ok ] painter ready (8 decal shapes)
+[  ok ] bvh: 129839 tris / 46023 nodes
+[  ok ] paint target 0 ready: 2048x2048, 60647 tris
+[  ok ] paint target 1 ready: 1024x1024, 27374 tris
+[  ok ] paint target 2 ready: 512x512, 5844 tris
+[  ok ] paint target 3 ready: 1024x1024, 22728 tris
+[  ok ] paint target 4 ready: 1024x1024, 13246 tris
+[  ok ] --- selftest: paint / undo / export ---
+[  ok ] pick at screen centre: hit (target 0, tri 28380)
+[  ok ] paint LAYER has 43752 texel(s) with alpha>0
+[  ok ] stroke changed 43548 texel(s) of 4194304 (1.04%)
+[  ok ] stroke visible at the picked pixel: rgb(127,0,0)
+[  ok ] undo: byte-exact restore (0 texel(s) still differ)
+[  ok ] continuity: jump 1.96 world (66 px) needs >=9 stamps at 0.33r, got 10
+[  ok ] continuity: stroke endpoints 2/2 painted
+[  ok ] stamp cap: span 2.96 wants ~896 stamps at r=0.01, got 897
+[  ok ] live preview: 1577 composite texel(s) changed BEFORE stroke_end
+[  ok ] target 0: layer 1 added (2 total)
+[  ok ] target 0: layer 1 deleted (1 left)
+[  ok ] layers: red=1 add=1 blue-on-top=1 hide-restores-below=1 delete+history-clear=1
+[  ok ] camo layer changed 3237640 texel(s)
+[  ok ] decal-brush stroke wrote 29206 decal texel(s)
+[  ok ] decal stamp visible at the brushed pixel: rgb(127,127,127)
+[  ok ] decal undo: byte-exact restore (0 texel(s) still differ)
+[  ok ] decal image imported: selftest_decal.png native 64x64 -> stored 64x64 (mipped) slot 0
+[  ok ] custom decal tip import: slot 0
+[  ok ] custom tip stamped 27340 magenta texel(s)
+[  ok ] decal layer resolution: 2x atlas (edge capped at 4096)
+[  ok ] K=2 decal readback (downsampled to atlas) changed 2346 texel(s)
+[  ok ] decal layer resolution: 1x atlas (edge capped at 4096)
+[  ok ] wrote out/selftest_skin/selftest_skin.blk (5 rules)
+[ warn] [WARN] 'selftest_skin_tex1.dds' is 1024 px; base vehicle textures should be >= 2048
+[ warn] [WARN] 'selftest_skin_tex2.dds' is 512 px; base vehicle textures should be >= 2048
+[ warn] [WARN] 'selftest_skin_tex3.dds' is 1024 px; base vehicle textures should be >= 2048
+[ warn] [WARN] 'selftest_skin_tex4.dds' is 1024 px; base vehicle textures should be >= 2048
+[  ok ] export+validate exit 0 (warn-only is expected without a game template)
+[  ok ] scene graph: 61 mesh instances under 193 nodes
+[  ok ] loaded samples/V-12D.glb: 129839 tris / 5 targets / 79 prims / 193 nodes
+[  ok ]   target 0 VB pos x[-7.61..7.61] y[-0.99..2.13] z[-7.53..4.06] u[0.001..0.999]
+[  ok ] target 0 ready: 2048x2048 texture, 60647 tris
+[  ok ]   target 1 VB pos x[-0.67..0.67] y[-0.65..1.31] z[-4.48..1.80] u[0.004..0.996]
+[  ok ] target 1 ready: 1024x1024 texture, 27374 tris
+[  ok ]   target 2 VB pos x[-0.13..0.08] y[-0.58..1.14] z[-4.99..-1.97] u[0.002..0.998]
+[  ok ] target 2 ready: 512x512 texture, 5844 tris
+[  ok ]   target 3 VB pos x[-0.70..0.70] y[-0.70..0.70] z[2.14..3.68] u[0.004..0.996]
+[  ok ] target 3 ready: 1024x1024 texture, 22728 tris
+[  ok ]   target 4 VB pos x[-7.36..7.36] y[-0.95..1.02] z[-5.63..1.18] u[0.009..0.995]
+[  ok ] target 4 ready: 1024x1024 texture, 13246 tris
+[  ok ] untextured geometry ready: 1537 tris
+[  ok ] painter ready (8 decal shapes)
+[  ok ] bvh: 129839 tris / 46023 nodes
+[  ok ] paint target 0 ready: 2048x2048, 60647 tris
+[  ok ] paint target 1 ready: 1024x1024, 27374 tris
+[  ok ] paint target 2 ready: 512x512, 5844 tris
+[  ok ] paint target 3 ready: 1024x1024, 22728 tris
+[  ok ] paint target 4 ready: 1024x1024, 13246 tris
+[  ok ] triangles: 131376 authored, 129839 paintable, 1537 untextured (7 prims)
+[  ok ]   untextured prim 22: node part 'blister1', 105 tris, color (0.50 0.50 0.50 / a 0.10)
+[  ok ]   untextured prim 45: node part 'fuse', 690 tris, color (0.50 0.50 0.50 / a 0.10)
+[  ok ]   untextured prim 52: node part 'wing_l', 243 tris, color (0.50 0.50 0.50 / a 0.10)
+[  ok ]   untextured prim 53: node part 'wing_l', 72 tris, color (0.63 0.00 0.00 / a 0.70)
+[  ok ]   untextured prim 63: node part 'wing_r', 243 tris, color (0.50 0.50 0.50 / a 0.10)
+[  ok ]   untextured prim 64: node part 'wing_r', 72 tris, color (0.00 0.54 0.35 / a 0.70)
+[  ok ]   untextured prim 74: node part 'rudder', 112 tris, color (0.00 0.00 0.00 / a 0.50)
+[  ok ] stored verts 622432 -> referenced corners 394128 (36.7% dead)
+[  ok ] bbox [-7.61 -0.99 -7.55] .. [7.61 2.13 4.06]
+[  ok ] nodes with vehicle#<part> names: 122 / 193
+[  ok ]   target 0: 2048x2048  tris   60647  prims 57  img 0  
+[  ok ]   target 1: 1024x1024  tris   27374  prims 7  img 3  
+[  ok ]   target 2: 512x512  tris    5844  prims 2  img 6  
+[  ok ]   target 3: 1024x1024  tris   22728  prims 2  img 9  
+[  ok ]   target 4: 1024x1024  tris   13246  prims 4  img 12  
+[  ok ] model switched to samples/V-12D.glb (paint state and undo history reset)
+[  ok ] swap_model: ok
+[  ok ] after swap: pick at centre hit
+[  ok ] after swap: stroke plumbing begin=1 picks=12 moves=12 stamps=28
+[  ok ] after swap: stroke changed 20047 texel(s) on target 0
+[fail ] open 'samples/does-not-exist.glb' (gle=2)
+[fail ] model load failed: samples/does-not-exist.glb
+[  ok ] swap_model(bad path): rejected, pipeline still works
+[  ok ] nuklear backend ready: font C:\Windows\Fonts\segoeui.ttf + C:\Windows\Fonts\simhei.ttf @ 15px, atlas 1024x8192 R8 (21750 glyphs, 159 ms), CJK on (probes: 0 missing, 0 misaligned), ui scale 1.00
+[  ok ] ui: nkd3d_init ok
+[  ok ] ui cjk: atlas 1024x8192 R8, 21750 glyphs, face 'C:\Windows\Fonts\simhei.ttf', 169 locale codepoints: 0 misaligned, 0 missing
+[  ok ] utf round trip: 6 UTF-16 units, 16 UTF-8 bytes, 5 codepoints decoded
+[  ok ] name folding: vehicle 'v_12d', 4 rename(s), rules [v_12d_tex0.tga / body.tga / body_2.tga]
+[ warn] renamed for the game: 'V-12D_中文' -> 'v_12d'
+[ warn] renamed for the game: '车身_迷彩' -> 'v_12d_tex0'
+[ warn] renamed for the game: 'body_涂装' -> 'body'
+[ warn] renamed for the game: 'body_迷彩' -> 'body'
+[  ok ] wrote out/selftest_中文/v_12d.blk (3 rules)
+[ warn] [WARN] 'body.dds' is 1024 px; base vehicle textures should be >= 2048
+[ warn] [WARN] 'body_2.dds' is 512 px; base vehicle textures should be >= 2048
+[  ok ] cjk export folder: run_export rc=0 in 'out/selftest_中文', validator reported 2 issue(s)
+[  ok ]   validator[0] [WARN] 'body.dds' is 1024 px; base vehicle textures should be >= 2048
+[  ok ]   validator[1] [WARN] 'body_2.dds' is 512 px; base vehicle textures should be >= 2048
+[  ok ] obj: v=151215 vt=151215 vn=0 tris=131376 groups=76 objects=61 materials=9
+[  ok ] obj: vt v starts at -1.000 -> -v rule (this exporter writes -v_gltf)
+[  ok ] loaded samples/V-12D.obj: 129839 tris / 5 targets / 76 prims / 61 nodes
+[  ok ] obj parity: targets 5/5 tris 129839/129839 flat 1537/1537 bbox-drift 0.0000
+[fail ] samples/V-12D.stl: STL is a triangle soup -- no UVs, no materials, so it can never produce a paint target, and exporting against it would produce a skin the game cannot use. Export .glb/.gltf/.obj instead (gamemodels3d offers all three).
+[  ok ] stl refusal: rejected (no UVs/materials)
+[fail ] cgltf_parse failed for samples/V-12D.zip (14962557 bytes, starts 'PK.........2~]................textures/P') -- this is an UNEXTRACTED ZIP, not a model
+[  ok ] zip refusal: rejected (un-extracted ZIP detected)
+[  ok ] selftest: 0 failure(s)
+[  ok ]   adapter[0] AMD Radeon(TM) Graphics  dedicated 3.97 GB
+[  ok ]   adapter[1] NVIDIA GeForce RTX 2080 Ti  dedicated 21.71 GB
+[  ok ]   adapter[2] NVIDIA GeForce RTX 4070  dedicated 11.73 GB
+[  ok ]   adapter[3] Microsoft Basic Render Driver  dedicated 0.00 GB
+[  ok ] adapter: NVIDIA GeForce RTX 4070  vram: 11.73 GB  FL: 0xb000  debug layer: off
+[  ok ] scene graph: 61 mesh instances under 193 nodes
+[  ok ] loaded samples/V-12D.glb: 129839 tris / 5 targets / 79 prims / 193 nodes
+[  ok ] triangles: 131376 authored, 129839 paintable, 1537 untextured (7 prims)
+[  ok ]   untextured prim 22: node part 'blister1', 105 tris, color (0.50 0.50 0.50 / a 0.10)
+[  ok ]   untextured prim 45: node part 'fuse', 690 tris, color (0.50 0.50 0.50 / a 0.10)
+[  ok ]   untextured prim 52: node part 'wing_l', 243 tris, color (0.50 0.50 0.50 / a 0.10)
+[  ok ]   untextured prim 53: node part 'wing_l', 72 tris, color (0.63 0.00 0.00 / a 0.70)
+[  ok ]   untextured prim 63: node part 'wing_r', 243 tris, color (0.50 0.50 0.50 / a 0.10)
+[  ok ]   untextured prim 64: node part 'wing_r', 72 tris, color (0.00 0.54 0.35 / a 0.70)
+[  ok ]   untextured prim 74: node part 'rudder', 112 tris, color (0.00 0.00 0.00 / a 0.50)
+[  ok ] stored verts 622432 -> referenced corners 394128 (36.7% dead)
+[  ok ] bbox [-7.61 -0.99 -7.55] .. [7.61 2.13 4.06]
+[  ok ] nodes with vehicle#<part> names: 122 / 193
+[  ok ]   target 0: 2048x2048  tris   60647  prims 57  img 0  
+[  ok ]   target 1: 1024x1024  tris   27374  prims 7  img 3  
+[  ok ]   target 2: 512x512  tris    5844  prims 2  img 6  
+[  ok ]   target 3: 1024x1024  tris   22728  prims 2  img 9  
+[  ok ]   target 4: 1024x1024  tris   13246  prims 4  img 12  
+[  ok ] --- testing target 0: 2048x2048, 60647 triangles
+[  ok ]   adapter[0] AMD Radeon(TM) Graphics  dedicated 3.97 GB
+[  ok ]   adapter[1] NVIDIA GeForce RTX 2080 Ti  dedicated 21.71 GB
+[  ok ]   adapter[2] NVIDIA GeForce RTX 4070  dedicated 11.73 GB
+[  ok ]   adapter[3] Microsoft Basic Render Driver  dedicated 0.00 GB
+[  ok ] adapter: NVIDIA GeForce RTX 4070  vram: 11.73 GB  FL: 0xb000  debug layer: off
+[  ok ] scene graph: 61 mesh instances under 193 nodes
+[  ok ] loaded samples/V-12D.glb: 129839 tris / 5 targets / 79 prims / 193 nodes
+[  ok ] target 0 = 2048x2048, source decoded 2048x2048 ch=4
+[  ok ] source samples/textures/v_12d_c.jpg = 2048x2048 (channels 3)
+[  ok ] encoded: 12 mips, 5592432 bytes (10.67 bpp)
+[  ok ] dds: 5592560 bytes, magic=1 2048x2048 mips=12 fourcc=DXT5
+[  ok ]   adapter[0] AMD Radeon(TM) Graphics  dedicated 3.97 GB
+[  ok ]   adapter[1] NVIDIA GeForce RTX 2080 Ti  dedicated 21.71 GB
+[  ok ]   adapter[2] NVIDIA GeForce RTX 4070  dedicated 11.73 GB
+[  ok ]   adapter[3] Microsoft Basic Render Driver  dedicated 0.00 GB
+[  ok ] adapter: NVIDIA GeForce RTX 4070  vram: 11.73 GB  FL: 0xb000  debug layer: off
+[  ok ] scene graph: 61 mesh instances under 193 nodes
+[  ok ] loaded samples/V-12D.glb: 129839 tris / 5 targets / 79 prims / 193 nodes
+[  ok ]   target 0 CONSTANT-Z: noDSV=3237639 (77.2%)  withDSV=3237639 (77.2%)
+[  ok ]   target 0: nC=181941 vb.buf=000001e1394678e0 vb.count=181941 ib.buf=000001e1393c1b60 ib.count=181941
+[  ok ]   target 0 depth ndc range [0.50905 .. 0.89009], w<=0 verts: 0
+[  ok ]   target 0 (2048x2048) uv[0.001..0.999,0.001..0.999] flatIdx=3237639(77.2%) flatNI=3237639(77.2%) front=3237639(77.2%) ambiguous=208546(6.44%)
+[  ok ]   target 1 CONSTANT-Z: noDSV=629852 (60.1%)  withDSV=629852 (60.1%)
+[  ok ]   target 1: nC=82122 vb.buf=000001e1394931e0 vb.count=82122 ib.buf=000001e139493760 ib.count=82122
+[  ok ]   target 1 depth ndc range [0.67703 .. 0.83275], w<=0 verts: 0
+[  ok ]   target 1 (1024x1024) uv[0.004..0.996,0.004..0.997] flatIdx=629852(60.1%) flatNI=629853(60.1%) front=629853(60.1%) ambiguous=5582(0.89%)
+[  ok ]   target 2 CONSTANT-Z: noDSV=207395 (79.1%)  withDSV=207395 (79.1%)
+[  ok ]   target 2: nC=17532 vb.buf=000001e139493a20 vb.count=17532 ib.buf=000001e1394a3a20 ib.count=17532
+[  ok ]   target 2 depth ndc range [0.76840 .. 0.84019], w<=0 verts: 0
+[  ok ]   target 2 (512x512) uv[0.002..0.998,0.002..0.999] flatIdx=207395(79.1%) flatNI=207395(79.1%) front=207395(79.1%) ambiguous=207395(100.00%)
+[  ok ]   target 3 CONSTANT-Z: noDSV=686650 (65.5%)  withDSV=686650 (65.5%)
+[  ok ]   target 3: nC=68184 vb.buf=000001e1394a31e0 vb.count=68184 ib.buf=000001e1394a3760 ib.count=68184
+[  ok ]   target 3 depth ndc range [0.64070 .. 0.69530], w<=0 verts: 0
+[  ok ]   target 3 (1024x1024) uv[0.004..0.996,0.003..0.995] flatIdx=686650(65.5%) flatNI=686650(65.5%) front=686650(65.5%) ambiguous=86923(12.66%)
+[  ok ]   target 4 CONSTANT-Z: noDSV=492963 (47.0%)  withDSV=492963 (47.0%)
+[  ok ]   target 4: nC=39738 vb.buf=000001e1394a1ea0 vb.count=39738 ib.buf=000001e1394a4520 ib.count=39738
+[  ok ]   target 4 depth ndc range [0.51068 .. 0.87760], w<=0 verts: 0
+[  ok ]   target 4 (1024x1024) uv[0.009..0.995,0.004..0.990] flatIdx=492963(47.0%) flatNI=492963(47.0%) front=492963(47.0%) ambiguous=268201(54.41%)
+[  ok ] most ambiguous target: 2 (100.00% of covered texels)
+[  ok ]   brush anchored on ambiguous texel (26,1): prims 19/48, surface sep 2.452, r=3.680
+[  ok ]   adapter[0] AMD Radeon(TM) Graphics  dedicated 3.97 GB
+[  ok ]   adapter[1] NVIDIA GeForce RTX 2080 Ti  dedicated 21.71 GB
+[  ok ]   adapter[2] NVIDIA GeForce RTX 4070  dedicated 11.73 GB
+[  ok ]   adapter[3] Microsoft Basic Render Driver  dedicated 0.00 GB
+[  ok ] adapter: NVIDIA GeForce RTX 4070  vram: 11.73 GB  FL: 0xb000  debug layer: off
+[  ok ] scene graph: 61 mesh instances under 193 nodes
+[  ok ] loaded samples/V-12D.glb: 129839 tris / 5 targets / 79 prims / 193 nodes
+[  ok ] triangles: 131376 authored, 129839 paintable, 1537 untextured (7 prims)
+[  ok ]   untextured prim 22: node part 'blister1', 105 tris, color (0.50 0.50 0.50 / a 0.10)
+[  ok ]   untextured prim 45: node part 'fuse', 690 tris, color (0.50 0.50 0.50 / a 0.10)
+[  ok ]   untextured prim 52: node part 'wing_l', 243 tris, color (0.50 0.50 0.50 / a 0.10)
+[  ok ]   untextured prim 53: node part 'wing_l', 72 tris, color (0.63 0.00 0.00 / a 0.70)
+[  ok ]   untextured prim 63: node part 'wing_r', 243 tris, color (0.50 0.50 0.50 / a 0.10)
+[  ok ]   untextured prim 64: node part 'wing_r', 72 tris, color (0.00 0.54 0.35 / a 0.70)
+[  ok ]   untextured prim 74: node part 'rudder', 112 tris, color (0.00 0.00 0.00 / a 0.50)
+[  ok ] stored verts 622432 -> referenced corners 394128 (36.7% dead)
+[  ok ] bbox [-7.61 -0.99 -7.55] .. [7.61 2.13 4.06]
+[  ok ] nodes with vehicle#<part> names: 122 / 193
+[  ok ]   target 0: 2048x2048  tris   60647  prims 57  img 0  
+[  ok ]   target 1: 1024x1024  tris   27374  prims 7  img 3  
+[  ok ]   target 2: 512x512  tris    5844  prims 2  img 6  
+[  ok ]   target 3: 1024x1024  tris   22728  prims 2  img 9  
+[  ok ]   target 4: 1024x1024  tris   13246  prims 4  img 12  
+[  ok ]   target 0 VB pos x[-7.61..7.61] y[-0.99..2.13] z[-7.53..4.06] u[0.001..0.999]
+[  ok ] target 0 ready: 2048x2048 texture, 60647 tris
+[  ok ]   target 1 VB pos x[-0.67..0.67] y[-0.65..1.31] z[-4.48..1.80] u[0.004..0.996]
+[  ok ] target 1 ready: 1024x1024 texture, 27374 tris
+[  ok ]   target 2 VB pos x[-0.13..0.08] y[-0.58..1.14] z[-4.99..-1.97] u[0.002..0.998]
+[  ok ] target 2 ready: 512x512 texture, 5844 tris
+[  ok ]   target 3 VB pos x[-0.70..0.70] y[-0.70..0.70] z[2.14..3.68] u[0.004..0.996]
+[  ok ] target 3 ready: 1024x1024 texture, 22728 tris
+[  ok ]   target 4 VB pos x[-7.36..7.36] y[-0.95..1.02] z[-5.63..1.18] u[0.009..0.995]
+[  ok ] target 4 ready: 1024x1024 texture, 13246 tris
+[  ok ] untextured geometry ready: 1537 tris
+[  ok ] painter ready (8 decal shapes)
+[  ok ] bvh: 129839 tris / 46023 nodes
+[  ok ] paint target 0 ready: 2048x2048, 60647 tris
+[  ok ] paint target 1 ready: 1024x1024, 27374 tris
+[  ok ] paint target 2 ready: 512x512, 5844 tris
+[  ok ] paint target 3 ready: 1024x1024, 22728 tris
+[  ok ] paint target 4 ready: 1024x1024, 13246 tris
+[  ok ] nuklear backend ready: font C:\Windows\Fonts\segoeui.ttf + C:\Windows\Fonts\simhei.ttf @ 15px, atlas 1024x8192 R8 (21750 glyphs, 170 ms), CJK on (probes: 0 missing, 0 misaligned), ui scale 1.00
+[  ok ] headless: 1 frame(s) at 1.51 ms/frame (663.0 fps)
+[  ok ] non-background coverage: 28.4% of the frame
+[  ok ] wrote out/final_ui.png (1280x800)
+[  ok ]   adapter[0] AMD Radeon(TM) Graphics  dedicated 3.97 GB
+[  ok ]   adapter[1] NVIDIA GeForce RTX 2080 Ti  dedicated 21.71 GB
+[  ok ]   adapter[2] NVIDIA GeForce RTX 4070  dedicated 11.73 GB
+[  ok ]   adapter[3] Microsoft Basic Render Driver  dedicated 0.00 GB
+[  ok ] adapter: NVIDIA GeForce RTX 4070  vram: 11.73 GB  FL: 0xb000  debug layer: off
+[  ok ] scene graph: 61 mesh instances under 193 nodes
+[  ok ] loaded samples/V-12D.glb: 129839 tris / 5 targets / 79 prims / 193 nodes
+[  ok ] triangles: 131376 authored, 129839 paintable, 1537 untextured (7 prims)
+[  ok ]   untextured prim 22: node part 'blister1', 105 tris, color (0.50 0.50 0.50 / a 0.10)
+[  ok ]   untextured prim 45: node part 'fuse', 690 tris, color (0.50 0.50 0.50 / a 0.10)
+[  ok ]   untextured prim 52: node part 'wing_l', 243 tris, color (0.50 0.50 0.50 / a 0.10)
+[  ok ]   untextured prim 53: node part 'wing_l', 72 tris, color (0.63 0.00 0.00 / a 0.70)
+[  ok ]   untextured prim 63: node part 'wing_r', 243 tris, color (0.50 0.50 0.50 / a 0.10)
+[  ok ]   untextured prim 64: node part 'wing_r', 72 tris, color (0.00 0.54 0.35 / a 0.70)
+[  ok ]   untextured prim 74: node part 'rudder', 112 tris, color (0.00 0.00 0.00 / a 0.50)
+[  ok ] stored verts 622432 -> referenced corners 394128 (36.7% dead)
+[  ok ] bbox [-7.61 -0.99 -7.55] .. [7.61 2.13 4.06]
+[  ok ] nodes with vehicle#<part> names: 122 / 193
+[  ok ]   target 0: 2048x2048  tris   60647  prims 57  img 0  
+[  ok ]   target 1: 1024x1024  tris   27374  prims 7  img 3  
+[  ok ]   target 2: 512x512  tris    5844  prims 2  img 6  
+[  ok ]   target 3: 1024x1024  tris   22728  prims 2  img 9  
+[  ok ]   target 4: 1024x1024  tris   13246  prims 4  img 12  
+[  ok ]   target 0 VB pos x[-7.61..7.61] y[-0.99..2.13] z[-7.53..4.06] u[0.001..0.999]
+[  ok ] target 0 ready: 2048x2048 texture, 60647 tris
+[  ok ]   target 1 VB pos x[-0.67..0.67] y[-0.65..1.31] z[-4.48..1.80] u[0.004..0.996]
+[  ok ] target 1 ready: 1024x1024 texture, 27374 tris
+[  ok ]   target 2 VB pos x[-0.13..0.08] y[-0.58..1.14] z[-4.99..-1.97] u[0.002..0.998]
+[  ok ] target 2 ready: 512x512 texture, 5844 tris
+[  ok ]   target 3 VB pos x[-0.70..0.70] y[-0.70..0.70] z[2.14..3.68] u[0.004..0.996]
+[  ok ] target 3 ready: 1024x1024 texture, 22728 tris
+[  ok ]   target 4 VB pos x[-7.36..7.36] y[-0.95..1.02] z[-5.63..1.18] u[0.009..0.995]
+[  ok ] target 4 ready: 1024x1024 texture, 13246 tris
+[  ok ] untextured geometry ready: 1537 tris
+[  ok ] painter ready (8 decal shapes)
+[  ok ] bvh: 129839 tris / 46023 nodes
+[  ok ] paint target 0 ready: 2048x2048, 60647 tris
+[  ok ] paint target 1 ready: 1024x1024, 27374 tris
+[  ok ] paint target 2 ready: 512x512, 5844 tris
+[  ok ] paint target 3 ready: 1024x1024, 22728 tris
+[  ok ] paint target 4 ready: 1024x1024, 13246 tris
+[  ok ] nuklear backend ready: font C:\Windows\Fonts\segoeui.ttf + C:\Windows\Fonts\simhei.ttf @ 15px, atlas 1024x8192 R8 (21750 glyphs, 174 ms), CJK on (probes: 0 missing, 0 misaligned), ui scale 1.00

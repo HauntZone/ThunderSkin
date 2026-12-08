@@ -54,9 +54,9 @@ enum { TS_LANG_EN = 0, TS_LANG_ZH = 1, TS_LANG_COUNT };
     X(DECAL_IMPORT,     "import decal image...",                "导入贴花图片…")                       \
     X(DECAL_RES,        "import resample edge",                 "导入重采样边长")                      \
     X(DECAL_RES_NATIVE, "native",                               "原图")                                \
-    X(DECAL_LAYER_RES,  "decal layer resolution",               "贴花层分辨率")                        \
-    X(DECAL_RES_NOTE,   "layer resolution switched: decal stamps and undo cleared",                   \
-                        "层分辨率已切换：贴花笔迹与撤销历史已清空")                                     \
+    X(DECAL_LAYER_RES,  "layer resolution (stamp sharpness)",   "图层分辨率（盖章清晰度）")             \
+    X(DECAL_RES_NOTE,   "layer resolution switched: layer contents and undo cleared",                   \
+                        "层分辨率已切换：图层笔迹与撤销历史已清空")                                     \
     X(DLG_DECAL_TITLE,  "Open decal image",                     "打开贴花图片")                        \
     X(DLG_DECAL_FILTER, "Images (*.png;*.jpg;*.jpeg;*.tga;*.bmp)",                                   \
                         "图片 (*.png;*.jpg;*.jpeg;*.tga;*.bmp)")                                      \

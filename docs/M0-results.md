@@ -617,3 +617,34 @@ vec4 步长**。改 8 个标量 `lop0..lop7` 后全绿。教训进 AGENTS：cbuf
 
 判据：selftest 0 failure（含 layers/live preview/continuity/stamp cap/字节还原/cjk/obj
 parity）；spike1-4 exit 0；中文面板截图 `out/layers_ui.png` 行款正确。
+
+# M6 增补八：贴花异常拉伸（bug #21）+ 贴花并入图层 + 悬空 SRV 崩溃（bug #22）
+
+## bug #21：贴花投影厚度轴与 v 轴写反
+
+第四轮反馈："贴花会被异常拉伸（仅视觉观察）"。`SH_DECAL` 里贴花局部坐标
+`l = mul(world, decalInv)`：x/y 是章平面内轴、z 是法线（厚度）轴。旧代码
+`if (abs(l.y) > slabDepth) discard; puv = (l.x/W + .5, .5 - l.z/H);`——**厚度测试用了面内
+轴、v 纹理坐标读了法线轴**。平面命中处 `l.z≈0` 恒成立 → 整枚章采样贴图源**同一行**→ 圆章
+变横条；曲面上 `l.z` 扫动 → v 被拉满 → 糊成大片。像素锁（中心白）与 texel 计数全绿，只有
+眼睛/截图能发现——取证帧 `out/decal_round.png` 修复前是抹痕、修复后是圆斑笔道。
+修复 = `abs(l.z) > slabDepth` 丢弃、`puv.v = 0.5 - l.y/decalH`。
+
+## 贴花并入图层栈
+
+"贴花也应该被图层所支持"：独立 `tp.decal` 层删除，**章 raster 进 active 用户层**；用户层
+分辨率从 w×h 提升到 dw×h（= 原贴花层/合成分辨率），颜色笔刷同享 K 倍落点（K 旋钮语义改为
+"图层分辨率"，切换清空图层与撤销——面板 note 同步改文案）。合成顺序简化为
+base → camo → 图层 0..7 → mask；隐藏/不透明度/按层撤销对贴花自然生效。
+mask 仍是 w×h 专用层（游戏数据 = albedo alpha，不吃超采样）。
+ownership 缓存 kind 语义随之收敛：kind0 = w×h（mask），kind1 = dw×h（颜色+贴花）。
+
+## bug #22：`--selftest --screenshot` 访问违例
+
+K=2 取证帧崩溃（0xC0000005）：`painter_set_decal_res` 重建 composite 后 view 的
+`paintSrv` 悬空（窗口循环每帧重挂掩盖了它；无头路径没人挂）。selftest 在两次
+set_decal_res 后手动重挂修复。顺带给 `ts_log` 的 stdout 加逐行 fflush——崩溃时带缓冲的
+stdout 会整段丢失，尸检只能靠 log 文件的日子结束了。
+
+判据：selftest（含 `--screenshot` 取证路径）0 failure；spike1-4 exit 0；
+`out/decal_round.png` 圆斑笔道；图层五断言与 live preview 保持绿。

@@ -117,8 +117,12 @@ static const char* SH_DECAL = VS_UV_COMMON
 "SamplerState ss : register(s0);\n" \
 "float4 PSMain(PIn i) : SV_TARGET {\n" \
 "    float4 l = mul(float4(i.pos, 1.0), decalInv);\n" \
-"    if (abs(l.y) > slabDepth) discard;\n" \
-"    float2 puv = float2(l.x / decalW + 0.5, 0.5 - l.z / decalH);\n" \
+"    // l.z is the stamp-plane NORMAL axis (thickness); l.x/l.y are the in-plane axes\n" \
+"    // that address the tip image. (They were swapped once: the slab tested |l.y| and\n" \
+"    // puv.v read l.z, so a flat surface sampled one row of the tip -- the \"decal\n" \
+"    // stretches into a streak\" report. Axis order is a silent-failure class.)\n" \
+"    if (abs(l.z) > slabDepth) discard;\n" \
+"    float2 puv = float2(l.x / decalW + 0.5, 0.5 - l.y / decalH);\n" \
 "    if (any(puv < float2(0,0)) || any(puv > float2(1,1))) discard;\n" \
 "    float4 s = shapeTex.Sample(ss, puv);\n" \
 "    float a = s.a * decalOpacity;\n" \
@@ -146,22 +150,21 @@ static const char* SH_COMPOSITE =
 "    o.uv = uv;\n" \
 "    return o;\n" \
 "}\n" \
-"cbuffer Comp : register(b0) { float camoOp; float decalOp; float maskOp; float pad0;\n" \
-"                             int camoBlend; int decalBlend; int layerCount; int pad1;\n" \
+"cbuffer Comp : register(b0) { float camoOp; float padA; float maskOp; float pad0;\n" \
+"                             int camoBlend; int padB; int layerCount; int pad1;\n" \
 "                             float lop0; float lop1; float lop2; float lop3;\n" \
 "                             float lop4; float lop5; float lop6; float lop7; };\n" \
 "Texture2D tBase : register(t0);\n" \
 "Texture2D tCamo : register(t1);\n" \
-"Texture2D tDecal : register(t2);\n" \
-"Texture2D tL0 : register(t3);\n" \
-"Texture2D tL1 : register(t4);\n" \
-"Texture2D tL2 : register(t5);\n" \
-"Texture2D tL3 : register(t6);\n" \
-"Texture2D tL4 : register(t7);\n" \
-"Texture2D tL5 : register(t8);\n" \
-"Texture2D tL6 : register(t9);\n" \
-"Texture2D tL7 : register(t10);\n" \
-"Texture2D tMask : register(t11);\n" \
+"Texture2D tL0 : register(t2);\n" \
+"Texture2D tL1 : register(t3);\n" \
+"Texture2D tL2 : register(t4);\n" \
+"Texture2D tL3 : register(t5);\n" \
+"Texture2D tL4 : register(t6);\n" \
+"Texture2D tL5 : register(t7);\n" \
+"Texture2D tL6 : register(t8);\n" \
+"Texture2D tL7 : register(t9);\n" \
+"Texture2D tMask : register(t10);\n" \
 "SamplerState ss : register(s0);\n" \
 "float3 blend(float3 dst, float3 src, int mode) {\n" \
 "    if (mode == 1) return dst * src;\n" \
@@ -174,8 +177,6 @@ static const char* SH_COMPOSITE =
 "    float3 rgb = base.rgb;\n" \
 "    float4 camo = tCamo.Sample(ss, i.uv);\n" \
 "    if (camoOp > 0.0 && camo.a > 0.0) rgb = lerp(rgb, blend(rgb, camo.rgb, camoBlend), camoOp);\n" \
-"    float4 dec = tDecal.Sample(ss, i.uv);\n" \
-"    if (decalOp > 0.0 && dec.a > 0.0) rgb = lerp(rgb, blend(rgb, dec.rgb, decalBlend), dec.a * decalOp);\n" \
 TS_COMP_LAYER(0)
 TS_COMP_LAYER(1)
 TS_COMP_LAYER(2)
@@ -283,7 +284,7 @@ void painter_destroy(Painter* p) {
         tex_destroy(g, &t.base);
         for (u32 L = 0; L < TS_MAX_LAYERS; L++) tex_destroy(g, &t.layer[L]);
         tex_destroy(g, &t.paintMask);
-        tex_destroy(g, &t.camo); tex_destroy(g, &t.decal); tex_destroy(g, &t.composite);
+        tex_destroy(g, &t.camo); tex_destroy(g, &t.composite);
         depth_destroy(g, &t.depth);
         buf_destroy(g, &t.vb); buf_destroy(g, &t.ib);
     }
@@ -337,13 +338,12 @@ bool painter_build_picking(Painter* p) {
 
         tp.dw = ts_min(tp.w * p->decalResK, 4096u);
         tp.dh = ts_min(tp.h * p->decalResK, 4096u);
-        ok = ok && tex_create_rgba8(p->gfx, &tp.layer[0],   tp.w, tp.h, false, true, false, 0, 0);
+        ok = ok && tex_create_rgba8(p->gfx, &tp.layer[0],   tp.dw, tp.dh, false, true, false, 0, 0);
         tp.layerCount = 1;
         tp.activeLayer = 0;
         for (u32 L = 0; L < TS_MAX_LAYERS; L++) { tp.layerOpacity[L] = 1.0f; tp.layerVisible[L] = true; }
         ok = ok && tex_create_rgba8(p->gfx, &tp.paintMask, tp.w, tp.h, false, true, false, 0, 0);
         ok = ok && tex_create_rgba8(p->gfx, &tp.camo,      tp.w, tp.h, false, true, false, 0, 0);
-        ok = ok && tex_create_rgba8(p->gfx, &tp.decal,     tp.dw, tp.dh, false, true, false, 0, 0);
         ok = ok && tex_create_rgba8(p->gfx, &tp.composite, tp.dw, tp.dh, false, true, true, 0, 0);
         ok = ok && depth_create(p->gfx, &tp.depth, tp.dw, tp.dh);
         if (!ok) { ts_log(TS_LOG_ERROR, "target %u: texture set failed", t); continue; }
@@ -454,7 +454,7 @@ static void ensure_ownership(Painter* p, TargetPaint& tp, const M4& viewProj, u3
     Gfx* g = p->gfx;
     // Only depth matters here; paint is bound for kind 0, decal for kind 1 so the RT and
     // the dw x dh depth stencil always overlap the viewport.
-    Texture* probe = kind ? &tp.decal : &tp.layer[0];
+    Texture* probe = kind ? &tp.layer[0] : &tp.paintMask;
     g->ctx->OMSetRenderTargets(1, &probe->rtv, tp.depth.dsv);
     g->ctx->ClearDepthStencilView(tp.depth.dsv, D3D11_CLEAR_DEPTH | D3D11_CLEAR_STENCIL, 1.0f, 0);
     D3D11_VIEWPORT vp; ZeroMemory(&vp, sizeof(vp));
@@ -567,12 +567,11 @@ bool painter_stroke_begin(Painter* p, const Hit& h) {
     if (!tp) return false;
     p->activeTarget = (i32)(tp - p->tp);
 
-    bool decalLayer = (p->brush.mode == TS_BRUSH_DECAL);
     i32 li = (tp->activeLayer >= 0 && (u32)tp->activeLayer < tp->layerCount) ? tp->activeLayer : 0;
-    Texture& layer = (p->brush.mode == TS_BRUSH_MASK) ? tp->paintMask
-                   : decalLayer ? tp->decal : tp->layer[li];
-    u32 lw = decalLayer ? tp->dw : tp->w;
-    u32 lh = decalLayer ? tp->dh : tp->h;
+    Texture& layer = (p->brush.mode == TS_BRUSH_MASK) ? tp->paintMask : tp->layer[li];
+    // Mask snapshots are atlas-sized; colour/decal layers live at dw x dh.
+    u32 lw = (p->brush.mode == TS_BRUSH_MASK) ? tp->w : tp->dw;
+    u32 lh = (p->brush.mode == TS_BRUSH_MASK) ? tp->h : tp->dh;
     size_t bytes = (size_t)lw * lh * 4;
     u8* prev = (u8*)malloc(bytes);
     if (!prev) return false;
@@ -620,9 +619,12 @@ static void stamp(Painter* p, TargetPaint& tp, const M4& viewProj, Vec3 world, V
     cbuf_update(p->gfx, &p->cbBrush, &b, sizeof(b));
 
     i32 x0, y0, x1, y1;
-    uv_rect_of(p->tris[triIdx], uv, p->brush.radius, tp.w, tp.h, &x0, &y0, &x1, &y1);
+    // Colour stamps rasterise at layer resolution (dw x dh), mask stamps at atlas
+    // resolution (the mask IS game data at the albedo's own size).
+    u32 rw = maskLayer ? tp.w : tp.dw, rh = maskLayer ? tp.h : tp.dh;
+    uv_rect_of(p->tris[triIdx], uv, p->brush.radius, rw, rh, &x0, &y0, &x1, &y1);
 
-    ensure_ownership(p, tp, viewProj, 0);
+    ensure_ownership(p, tp, viewProj, maskLayer ? 0 : 1);
     i32 li = (tp.activeLayer >= 0 && (u32)tp.activeLayer < tp.layerCount) ? tp.activeLayer : 0;
     Texture* dst = maskLayer ? &tp.paintMask : &tp.layer[li];
     // Straight-alpha OVER, never blendNormal: that state is Src=ONE/Dest=ZERO, a plain
@@ -630,7 +632,8 @@ static void stamp(Painter* p, TargetPaint& tp, const M4& viewProj, Vec3 world, V
     // i.e. repainting erased the old stroke and each stamp's leading edge ate the
     // previous stamp's body (the "不连贯 + 重画擦除" report). blendAlpha is the correct
     // src-over with a proper alpha channel (dstA = srcA + dstA*(1-srcA)).
-    layer_pass(p, tp, dst, &p->shPaint, 0, p->gfx->blendAlpha, 0, false, 0, x0, y0, x1, y1);
+    layer_pass(p, tp, dst, &p->shPaint, 0, p->gfx->blendAlpha, 0, false, maskLayer ? 0 : 1,
+               x0, y0, x1, y1);
     tp.dirty = true;
     p->liveDirtyMask |= (1u << tp.target);
     p->texelsPainted += (u64)ts_max(0, x1 - x0) * ts_max(0, y1 - y0);
@@ -697,7 +700,8 @@ static void stamp_decal(Painter* p, TargetPaint& tp, const M4& viewProj, const H
     // full-atlas ownership + Flush starving the pointer of frames.
     cbuf_update(g, &p->cbScene, &s, sizeof(s));
     ensure_ownership(p, tp, viewProj, 1);
-    layer_pass(p, tp, &tp.decal, &p->shDecal, srv, g->blendAlpha, g->samplerLinear, false, 1,
+    i32 li = (tp.activeLayer >= 0 && (u32)tp.activeLayer < tp.layerCount) ? tp.activeLayer : 0;
+    layer_pass(p, tp, &tp.layer[li], &p->shDecal, srv, g->blendAlpha, g->samplerLinear, false, 1,
                x0, y0, x1, y1);
     tp.dirty = true;
     p->liveDirtyMask |= (1u << tp.target);
@@ -778,7 +782,7 @@ i32 painter_layer_add(Painter* p, u32 target) {
     TargetPaint* tp = target_of(p, target);
     if (!tp || tp->layerCount >= TS_MAX_LAYERS) return -1;
     u32 idx = tp->layerCount;
-    if (!tex_create_rgba8(p->gfx, &tp->layer[idx], tp->w, tp->h, false, true, false, 0, 0)) return -1;
+    if (!tex_create_rgba8(p->gfx, &tp->layer[idx], tp->dw, tp->dh, false, true, false, 0, 0)) return -1;
     tp->layerOpacity[idx] = 1.0f;
     tp->layerVisible[idx] = true;
     tp->layerCount++;
@@ -943,10 +947,10 @@ void painter_composite(Painter* p, u32 target) {
 
     struct { f32 a[4]; i32 b[4]; f32 layerOp[8]; } cb;
     cb.a[0] = cp.visible ? cp.opacity : 0.0f;
-    cb.a[1] = 1.0f;   // decal opacity is baked per decal
+    cb.a[1] = 0.0f;
     cb.a[2] = 1.0f;   // mask opacity
     cb.a[3] = 0.0f;
-    cb.b[0] = TS_BLEND_NORMAL; cb.b[1] = TS_BLEND_NORMAL;
+    cb.b[0] = TS_BLEND_NORMAL; cb.b[1] = 0;
     cb.b[2] = (i32)tp->layerCount; cb.b[3] = 0;
     for (u32 i = 0; i < 8; i++)
         cb.layerOp[i] = (i < tp->layerCount && tp->layerVisible[i]) ? tp->layerOpacity[i] : 0.0f;
@@ -954,8 +958,8 @@ void painter_composite(Painter* p, u32 target) {
     if (!cbc.buf) cbc = cbuf_create(g, &cb, sizeof(cb));
     else cbuf_update(g, &cbc, &cb, sizeof(cb));
 
-    ID3D11ShaderResourceView* srvs[12] = {
-        tp->base.srv, tp->camo.srv, tp->decal.srv,
+    ID3D11ShaderResourceView* srvs[11] = {
+        tp->base.srv, tp->camo.srv,
         tp->layer[0].srv,
         tp->layer[1 < tp->layerCount ? 1 : 0].srv,
         tp->layer[2 < tp->layerCount ? 2 : 0].srv,
@@ -982,7 +986,7 @@ void painter_composite(Painter* p, u32 target) {
     // no-ops). Bind both stages; the extra VS bind is harmless.
     g->ctx->PSSetConstantBuffers(0, 1, &cbc.buf);
     g->ctx->VSSetConstantBuffers(0, 1, &cbc.buf);
-    g->ctx->PSSetShaderResources(0, 12, srvs);
+    g->ctx->PSSetShaderResources(0, 11, srvs);
     // K=1: every layer is sampled 1:1 and point keeps the bytes exact (export promise).
     // K>1: the atlas-res layers are upscaled onto the composite grid, where linear
     // avoids blocky edges; the decal layer is sampled 1:1 there, where linear == point.
@@ -991,8 +995,8 @@ void painter_composite(Painter* p, u32 target) {
     g->ctx->OMSetBlendState(g->blendNormal, 0, 0xffffffff);
     g->ctx->OMSetDepthStencilState(g->dsNone, 0);
     g->ctx->Draw(3, 0);
-    ID3D11ShaderResourceView* nulls[12] = { 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0 };
-    g->ctx->PSSetShaderResources(0, 12, nulls);
+    ID3D11ShaderResourceView* nulls[11] = { 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0 };
+    g->ctx->PSSetShaderResources(0, 11, nulls);
     g->ctx->Flush();
 }
 
@@ -1014,8 +1018,7 @@ bool painter_undo(Painter* p) {
     u32 mode = e.kind & 0xFFu;
     u32 li = (e.kind >> 8) & 0xFFu;
     if (li >= tp->layerCount) li = tp->layerCount - 1;   // layer deleted since: nearest slot
-    Texture& layer = (mode == TS_BRUSH_MASK) ? tp->paintMask
-                   : (mode == TS_BRUSH_DECAL) ? tp->decal : tp->layer[li];
+    Texture& layer = (mode == TS_BRUSH_MASK) ? tp->paintMask : tp->layer[li];
     D3D11_BOX box = { 0, 0, 0, e.w, e.h, 1 };
     p->gfx->ctx->UpdateSubresource(layer.tex, 0, &box, e.prev, e.w * 4, 0);
     painter_composite(p, e.target);
@@ -1077,14 +1080,18 @@ u32 painter_set_decal_res(Painter* p, u32 k) {
     Gfx* g = p->gfx;
     for (u32 i = 0; i < p->tpCount; i++) {
         TargetPaint& tp = p->tp[i];
-        tex_destroy(g, &tp.decal);
+        // Layers live at dw x dh, so a resolution switch recreates (and empties) them --
+        // same trade the old decal-only layer had, now documented in the panel note.
+        for (u32 L = 0; L < tp.layerCount; L++) tex_destroy(g, &tp.layer[L]);
         tex_destroy(g, &tp.composite);
         depth_destroy(g, &tp.depth);
         tp.ownValid = false;   // the ownership cache lives in the depth target being rebuilt
         tp.dw = ts_min(tp.w * k, 4096u);
         tp.dh = ts_min(tp.h * k, 4096u);
-        bool ok = tex_create_rgba8(g, &tp.decal, tp.dw, tp.dh, false, true, false, 0, 0)
-               && tex_create_rgba8(g, &tp.composite, tp.dw, tp.dh, false, true, true, 0, 0)
+        bool ok = true;
+        for (u32 L = 0; L < tp.layerCount; L++)
+            ok = ok && tex_create_rgba8(g, &tp.layer[L], tp.dw, tp.dh, false, true, false, 0, 0);
+        ok = ok && tex_create_rgba8(g, &tp.composite, tp.dw, tp.dh, false, true, true, 0, 0)
                && depth_create(g, &tp.depth, tp.dw, tp.dh);
         if (!ok) { ts_log(TS_LOG_ERROR, "target %u: decal-layer resize failed", tp.target); continue; }
         tp.ready = tp.vb.buf && tp.ib.buf && tp.composite.rtv && tp.composite.srv;
