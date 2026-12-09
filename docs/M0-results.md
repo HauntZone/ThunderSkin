@@ -648,3 +648,75 @@ stdout 会整段丢失，尸检只能靠 log 文件的日子结束了。
 
 判据：selftest（含 `--screenshot` 取证路径）0 failure；spike1-4 exit 0；
 `out/decal_round.png` 圆斑笔道；图层五断言与 live preview 保持绿。
+
+# M6 增补九：机翼上贴花仍拉伸（bug #23）——三个叠加成因
+
+第五轮反馈："机翼上这种地方贴花还是会被拉伸得比较糟糕"。俯视角取证帧里翼面章是**直边
+平行四边形**，逐层隔离（PS 把 puv/alpha/mip0 角点当颜色写回图层再读像素）后确认三因叠加：
+
+1. **自动 LOD 在 UV 空间光栅化下不可靠**：`shapeTex.Sample` 在翼面岛返回粗 mip，粗 mip 的
+   alpha 在全方块 >0 → 圆章变实心方块（mip0 角点 alpha=0、中心=1 由探针证实）。改
+   `SampleLevel(ss, puv, 0)`：别名是代价，K 超采样是清晰度旋钮。
+2. **scissor 按平均密度取正方形**：各向异性岛上世界圆的 UV 足迹是椭圆，正方形剪把它裁成
+   直边 quad（平行四边形即此）。`uv_rect_of` 改用命中三角的世界→UV 雅可比：两个正交面内
+   轴映射进 UV 后按分量取半径和，矩形贴合椭圆外接盒。颜色笔刷同享此修复。
+3. **曲面 wrap 拉伸**：平面投影在倾斜面按 1/cosθ 拉长。PS 用 `ddx/ddy(i.pos)` 面法线与章
+   法线（SceneCB brushCenter.xyz 顺带传递）点积 <0.5 丢弃；**UV pass 的 Y 翻转反绕序使
+   导数法线反号，必须 abs(dot)**（第一版没 abs，贴花整片消失，取证帧一眼看出）。
+
+顺带两处基础设施修复：`tex_readback_rgba8` 的 staging 描述符继承源纹理的
+`GENERATE_MIPS` misc 标志导致 mipped 纹理读回静默失败（清 MiscFlags）；selftest 离屏像素
+锁的 pick 曾用 aspect=1.0，离中心处与真实渲染像素错位而采样到背景（改真实 aspect，贴花块
+同时改为自适应扫描选点，任意相机下都落在模型上）。
+
+判据：selftest 0 failure（贴花像素锁改锁翼面起笔点）；`--selftest --screenshot` 与俯视
+取证帧 `out/wing_decal.png` 均为圆头笔道、无直边 quad；spike1-4 exit 0。
+
+# M6 增补十：原图贴花仍拉伸（bug #24）——GenerateMips 的粗 mip alpha 恒 1
+
+第六轮反馈："贴画不可以以真正的原图导入吗？放了参考图（1024² 不透明 PNG），拉伸没改善"。
+导入链路本身没问题（盖贴花模式 → 导入贴花图片，重采样边长默认"原图"= native 分辨率），
+坏在 **mip 链**：D3D `GenerateMips` 给这些 RGBA8 tip 纹理生成的粗 mip **alpha 恒 1**
+（探针：mip0 角点 alpha=0、中心=1，而 `Sample` 自动 LOD 在翼面返回 alpha=1）。简单圆章
+表现为实心方块（增补九的第 1 因当时用 SampleLevel(0) 绕开），而细节丰富的原图缩小盖章时
+采到坏 mip = 拉伸糊乱——正是"原图拉伸没改善"。
+
+修复 = `tex_create_rgba8_mipped_cpu`：CPU 侧 alpha 加权 box 滤波自建 mip 链
+（rgb 按覆盖加权平均、alpha 独立平均，透明邻域不污染颜色），CreateTexture2D 一次性上传
+全链，不用 RTV/GenerateMips；形状纹理与导入图片都走它，`SH_DECAL` 恢复自动 LOD
+（正确 mip 下缩小盖章 = 干净 minify，别名消失）。顺带：`tex_readback_rgba8` 的 staging
+描述符清 MiscFlags（源带 GENERATE_MIPS 时读回静默失败）。
+
+复现验证：把用户的 ComfyUI_00019_.png 以 native 导入、翼面盖章、俯视取证
+`out/decal_custom.png`——原图内容比例正确可读，无拉伸/ scrambling；随后探针代码移除。
+不透明背景的原图会整矩形盖章（含背景色）——alpha 通道即章的遮罩，想要异形章需带透明底
+的 PNG；这是设计语义，不是 bug。
+
+判据：selftest 0 failure；spike1-4 exit 0；`out/decal_round.png` / `out/wing_decal.png` /
+`out/decal_custom.png` 三帧形状正确。
+
+# M6 增补十一：机翼贴花拉伸的终局——贴花章改 CPU 光栅化（bug #23 续）
+
+第七轮反馈："机身上已经没问题了，拉伸主要在机翼上"。俯视图单章 A/B 取证：机身圆、机翼
+**直边四边形**。逐层隔离（puv 场 / mip0 alpha / l 分量当颜色写回图层读像素）排除了 tip 纹理、
+cbuffer、LOD、scissor 单点故障后，剩下唯一能同时解释"直边 + 跨 prim 变形"的机制：
+**机翼由多个 prim（翼面/襟翼/副翼）拼成，各自 UV 映射不一致**；scissor 矩形只按命中三角的
+密度/雅可比取，邻 prim 在同一世界圆内的 UV 足迹落在矩形外被裁掉 → 章被 prim 边界切裂重排
+= 拉伸四边形。机身 prim 大而少，单章覆盖内映射一致，所以没事。
+
+BVH 头文件里 `bvh_sphere_query` 的注释本来就写着"限制 paint pass 到这些三角"——正解是
+**取球内所有三角的 UV 足迹并集**。但并集矩形在 GPU 路径里仍要面对自动 LOD / 归属权在异
+映射区的一系列实测怪行为，于是终局方案：**贴花章整体改 CPU 光栅化**（`stamp_decal` 重写）：
+
+1. `bvh_sphere_query` 取候选；**cap 溢出时回退扫目标三角范围 + 世界 bbox 排斥**（溢出当空
+   会静默丢整枚章，实测 magenta 0 texel）；
+2. 候选三角 UV bbox 并集 = 工作矩形；矩形 readback → CPU 合成 → `UpdateSubresource` 回传；
+3. 逐 texel：点-in-UV三角 → 重心 → 世界坐标 → 相机深度取最近者（= 归属权 pass 同规则）→
+   slab / 倾斜(|dot(fn,n)|<0.5 丢) / puv 边界 → 按 tip密度/层密度 比做 1..4× box 超采样 →
+   straight-alpha over。
+
+形状正确性从此与 GPU 采样链解耦。颜色/遮罩笔刷仍走 GPU（球测试本身是世界的，无此病）。
+
+判据：selftest 0 failure（magenta 72,612 texel、K=2 下采样 12,073、贴花像素锁改锁翼面
+起笔点）；spike1-4 exit 0；俯视取证帧 `out/wing_decal.png` 机翼笔道为圆头胶囊、直边 quad
+消失。俯视图下唯一红锁是正交俯视共面 z-fight 的 pick/beauty 像素锁误报（支持配置=默认相机）。

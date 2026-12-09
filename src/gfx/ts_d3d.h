@@ -129,6 +129,12 @@ bool tex_create_r8(Gfx* g, Texture* t, u32 w, u32 h, const u8* src, u32 srcRowPi
 // bare bilinear and aliases into mush -- the "image decals look blurry" report.
 // samplerLinear is already MIN_MAG_MIP_LINEAR, so it picks the right level for free.
 bool tex_create_rgba8_mipped(Gfx* g, Texture* t, u32 w, u32 h, const u8* src, u32 srcRowPitch);
+// Mip chain built ON THE CPU with an alpha-weighted box filter. D3D's GenerateMips was
+// measured to produce alpha=1 coarse mips for these tip textures (a circle tip sampled
+// alpha 1 everywhere through auto-LOD), so anything minified through the chain came out
+// a filled/stretched square. Decal tips and imported images use this; plain layer
+// textures stay mip-less.
+bool tex_create_rgba8_mipped_cpu(Gfx* g, Texture* t, u32 w, u32 h, const u8* src, u32 srcRowPitch);
 // Explicit-format variant: needed for the offscreen capture target and for any
 // non-UNORM paint target we add later. `fmt` must not be a _SRGB variant for paint
 // targets (spike2 measured a 73-level colour shift from the implicit conversion).
@@ -163,6 +169,9 @@ void gfx_draw(Gfx* g, const Shader* sh, const Buffer* vb, const Buffer* ib, cons
 
 // Read back an RGBA8 texture into `dst` (must be w*h*4 bytes). Returns row pitch.
 bool tex_readback_rgba8(Gfx* g, Texture* t, u8* dst);
+// Rectangular read-modify-write helpers for the CPU decal rasteriser.
+bool tex_readback_rect_rgba8(Gfx* g, Texture* t, i32 x, i32 y, u32 w, u32 h, u8* dst);
+void tex_upload_rect_rgba8(Gfx* g, Texture* t, i32 x, i32 y, u32 w, u32 h, const u8* src);
 
 // Counts non-zero texels; also reports how many texels have any channel != 0.
 u64 tex_count_covered(const u8* pixels, u32 w, u32 h, u32 rowPitch);

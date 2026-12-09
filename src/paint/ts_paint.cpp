@@ -122,9 +122,14 @@ static const char* SH_DECAL = VS_UV_COMMON
 "    // puv.v read l.z, so a flat surface sampled one row of the tip -- the \"decal\n" \
 "    // stretches into a streak\" report. Axis order is a silent-failure class.)\n" \
 "    if (abs(l.z) > slabDepth) discard;\n" \
+"    // Reject surface tilted far from the stamp plane: planar projection stretches by\n" \
+"    // 1/cos(theta) there, which is what smeared decals around curved edges. brushCenter\n" \
+"    // carries the stamp normal (the paint pass reads it from its own b1 cbuffer).\n" \
+"    float3 fn = normalize(cross(ddx(i.pos), ddy(i.pos)));\n" \
+"    if (abs(dot(fn, brushCenter.xyz)) < 0.5) discard;\n" \
 "    float2 puv = float2(l.x / decalW + 0.5, 0.5 - l.y / decalH);\n" \
 "    if (any(puv < float2(0,0)) || any(puv > float2(1,1))) discard;\n" \
-"    float4 s = shapeTex.Sample(ss, puv);\n" \
+"    float4 s = shapeTex.SampleLevel(ss, puv, unusedB.x);\n" \
 "    float a = s.a * decalOpacity;\n" \
 "    if (a <= 0.002) discard;\n" \
 "    return float4(s.rgb, a);\n" \
@@ -264,8 +269,12 @@ bool painter_init(Painter* p, Gfx* g, MeshDB* m) {
     for (int s = 0; s < 8; s++) {
         u8* px = (u8*)malloc(256 * 256 * 4);
         make_shape_tex(s, px, 256);
-        if (tex_create_rgba8_mipped(g, &p->shapeTex[s], 256, 256, px, 256 * 4)) p->shapeCount = s + 1;
-        free(px);
+        if (tex_create_rgba8_mipped_cpu(g, &p->shapeTex[s], 256, 256, px, 256 * 4)) {
+            p->shapeCount = s + 1;
+            p->shapePx[s] = px;   // CPU rasteriser reads the tip directly
+        } else {
+            free(px);
+        }
     }
 
     SceneCB s; ZeroMemory(&s, sizeof(s));
@@ -288,8 +297,8 @@ void painter_destroy(Painter* p) {
         depth_destroy(g, &t.depth);
         buf_destroy(g, &t.vb); buf_destroy(g, &t.ib);
     }
-    for (u32 i = 0; i < p->shapeCount; i++) tex_destroy(g, &p->shapeTex[i]);
-    for (u32 i = 0; i < p->customCount; i++) tex_destroy(g, &p->customTex[i]);
+    for (u32 i = 0; i < p->shapeCount; i++) { tex_destroy(g, &p->shapeTex[i]); free(p->shapePx[i]); }
+    for (u32 i = 0; i < p->customCount; i++) { tex_destroy(g, &p->customTex[i]); free(p->customPx[i]); }
     for (u32 i = 0; i < p->undoCount; i++) free(p->undo[i].prev);
     for (u32 i = 0; i < p->redoCount; i++) free(p->redo[i].prev);
     shader_destroy(g, &p->shOwnership); shader_destroy(g, &p->shPaint);
@@ -546,14 +555,48 @@ static f32 texels_per_world_unit(const Tri& t, u32 w, u32 h) {
     return sqrtf(texelArea / worldArea);
 }
 
+// The brush sphere's footprint in UV space is an ELLIPSE whenever the hit triangle's
+// island is anisotropic (wing strips: dense chordwise, sparse spanwise). The old square
+// rect from the mean texel density clipped that ellipse, and the visible decal became a
+// straight-edged parallelogram -- the "decal stretches badly on the wing" report. Derive
+// the rect from the triangle's world->UV Jacobian instead: map two orthonormal in-plane
+// axes into UV and take the componentwise radius extent.
 static void uv_rect_of(const Tri& hitTri, Vec2 c, f32 radius, u32 lw, u32 lh,
                        i32* x0, i32* y0, i32* x1, i32* y1) {
-    f32 density = texels_per_world_unit(hitTri, lw, lh);
-    f32 rTexels = radius * density * 1.6f + 4.0f;      // 1.6 safety: stretched triangles
-    *x0 = (i32)floorf(c.x * (f32)lw - rTexels);
-    *y0 = (i32)floorf(c.y * (f32)lh - rTexels);
-    *x1 = (i32)ceilf(c.x * (f32)lw + rTexels);
-    *y1 = (i32)ceilf(c.y * (f32)lh + rTexels);
+    f32 rTexelsU = 0.0f, rTexelsV = 0.0f;
+    Vec3 e1 = v3sub(hitTri.b, hitTri.a), e2 = v3sub(hitTri.c, hitTri.a);
+    Vec2 f1 = { hitTri.uvb.x - hitTri.uva.x, hitTri.uvb.y - hitTri.uva.y };
+    Vec2 f2 = { hitTri.uvc.x - hitTri.uva.x, hitTri.uvc.y - hitTri.uva.y };
+    f32 d00 = v3dot(e1, e1), d01 = v3dot(e1, e2), d11 = v3dot(e2, e2);
+    f32 den = d00 * d11 - d01 * d01;
+    if (fabsf(den) > 1e-12f) {
+        Vec3 u1 = e1; f32 l1 = v3len(u1);
+        if (l1 > 1e-9f) { u1.x /= l1; u1.y /= l1; u1.z /= l1; }
+        f32 kk = v3dot(e2, u1);
+        Vec3 u2 = v3sub(e2, v3(u1.x * kk, u1.y * kk, u1.z * kk)); f32 l2 = v3len(u2);
+        if (l2 > 1e-9f) { u2.x /= l2; u2.y /= l2; u2.z /= l2; }
+        f32 au = 0.0f, av = 0.0f;
+        const Vec3* ax[2] = { &u1, &u2 };
+        for (int k = 0; k < 2; k++) {
+            f32 b0 = v3dot(*ax[k], e1), b1 = v3dot(*ax[k], e2);
+            f32 s = (d11 * b0 - d01 * b1) / den;
+            f32 t = (d00 * b1 - d01 * b0) / den;
+            au += fabsf(f1.x * s + f2.x * t);
+            av += fabsf(f1.y * s + f2.y * t);
+        }
+        rTexelsU = radius * au * (f32)lw;
+        rTexelsV = radius * av * (f32)lh;
+    }
+    if (!(rTexelsU > 1.0f) || !(rTexelsV > 1.0f)) {   // degenerate triangle: sane fallback
+        f32 d = texels_per_world_unit(hitTri, lw, lh);
+        rTexelsU = rTexelsV = radius * d;
+    }
+    rTexelsU = rTexelsU * 1.2f + 4.0f;   // margin: interpolation between hit triangles
+    rTexelsV = rTexelsV * 1.2f + 4.0f;
+    *x0 = (i32)floorf(c.x * (f32)lw - rTexelsU);
+    *y0 = (i32)floorf(c.y * (f32)lh - rTexelsV);
+    *x1 = (i32)ceilf(c.x * (f32)lw + rTexelsU);
+    *y1 = (i32)ceilf(c.y * (f32)lh + rTexelsV);
 }
 
 // Undo depth. Each entry is a full snapshot of the layer a stroke touches: at 2048^2
@@ -599,7 +642,64 @@ bool painter_stroke_begin(Painter* p, const Hit& h) {
     return true;
 }
 
-// One stamp. The ownership map is shared across the whole stroke (ensure_ownership),
+// Scissor rect for one stamp = UNION of the UV-space footprints of every triangle the
+// brush sphere can touch (bvh_sphere_query), not just the hit triangle's local density
+// box. The wing is several prims (panel/flap/aileron) whose UV mappings disagree: a rect
+// derived from the hit triangle alone clipped the neighbouring prims' share of the same
+// world-space circle, and the decal came out cut into a stretched quad -- the "stretch
+// only on the wing" report. Fragments outside the sphere still discard in the PS, so a
+// generous union costs fill rate, not correctness.
+static void stamp_rect(Painter* p, const TargetPaint& tp, Vec3 world, f32 radius,
+                       u32 triIdx, Vec2 cuv, u32 lw, u32 lh, i32* x0, i32* y0, i32* x1, i32* y1) {
+    u32 idx[1024];
+    bool overflow = false;
+    u32 n = bvh_sphere_query(&p->bvh, world, radius, idx, 1024, &overflow);
+    f32 u0 = 1e30f, v0 = 1e30f, u1 = -1e30f, v1 = -1e30f;
+    if (overflow) {
+        // Cap exceeded (dense regions): enumerate the target's triangles with a
+        // world-bbox reject instead -- dropping them silently clips the stroke
+        // wherever prims disagree on UV mapping (the wing case).
+        const TargetInfo* ti = &p->mesh->targets[tp.target];
+        for (u32 i = 0; i < ti->triCount; i++) {
+            const Tri& t = p->tris[ti->triStart + i];
+            f32 lox = ts_min(t.a.x, ts_min(t.b.x, t.c.x)) - radius;
+            f32 hix = ts_max(t.a.x, ts_max(t.b.x, t.c.x)) + radius;
+            f32 loy = ts_min(t.a.y, ts_min(t.b.y, t.c.y)) - radius;
+            f32 hiy = ts_max(t.a.y, ts_max(t.b.y, t.c.y)) + radius;
+            f32 loz = ts_min(t.a.z, ts_min(t.b.z, t.c.z)) - radius;
+            f32 hiz = ts_max(t.a.z, ts_max(t.b.z, t.c.z)) + radius;
+            if (world.x < lox || world.x > hix || world.y < loy || world.y > hiy ||
+                world.z < loz || world.z > hiz) continue;
+            const Vec2* uv[3] = { &t.uva, &t.uvb, &t.uvc };
+            for (int k = 0; k < 3; k++) {
+                if (uv[k]->x < u0) u0 = uv[k]->x;
+                if (uv[k]->x > u1) u1 = uv[k]->x;
+                if (uv[k]->y < v0) v0 = uv[k]->y;
+                if (uv[k]->y > v1) v1 = uv[k]->y;
+            }
+        }
+    } else {
+        for (u32 i = 0; i < n; i++) {
+            const Tri& t = p->tris[idx[i]];
+            if (t.target != (i32)tp.target) continue;
+            const Vec2* uv[3] = { &t.uva, &t.uvb, &t.uvc };
+            for (int k = 0; k < 3; k++) {
+                if (uv[k]->x < u0) u0 = uv[k]->x;
+                if (uv[k]->x > u1) u1 = uv[k]->x;
+                if (uv[k]->y < v0) v0 = uv[k]->y;
+                if (uv[k]->y > v1) v1 = uv[k]->y;
+            }
+        }
+    }
+    if (!overflow && u1 > u0 && v1 > v0) {
+        *x0 = (i32)floorf(u0 * (f32)lw) - 2;
+        *y0 = (i32)floorf(v0 * (f32)lh) - 2;
+        *x1 = (i32)ceilf(u1 * (f32)lw) + 2;
+        *y1 = (i32)ceilf(v1 * (f32)lh) + 2;
+        return;
+    }
+    uv_rect_of(p->tris[triIdx], cuv, radius, lw, lh, x0, y0, x1, y1);
+}
 // so a stamp is now a single scissored draw instead of two full-atlas passes plus a
 // Flush -- the difference between a fluid line and a dotted one.
 static void stamp(Painter* p, TargetPaint& tp, const M4& viewProj, Vec3 world, Vec2 uv, u32 triIdx, bool maskLayer) {
@@ -622,7 +722,7 @@ static void stamp(Painter* p, TargetPaint& tp, const M4& viewProj, Vec3 world, V
     // Colour stamps rasterise at layer resolution (dw x dh), mask stamps at atlas
     // resolution (the mask IS game data at the albedo's own size).
     u32 rw = maskLayer ? tp.w : tp.dw, rh = maskLayer ? tp.h : tp.dh;
-    uv_rect_of(p->tris[triIdx], uv, p->brush.radius, rw, rh, &x0, &y0, &x1, &y1);
+    stamp_rect(p, tp, world, p->brush.radius, triIdx, uv, rw, rh, &x0, &y0, &x1, &y1);
 
     ensure_ownership(p, tp, viewProj, maskLayer ? 0 : 1);
     i32 li = (tp.activeLayer >= 0 && (u32)tp.activeLayer < tp.layerCount) ? tp.activeLayer : 0;
@@ -640,19 +740,43 @@ static void stamp(Painter* p, TargetPaint& tp, const M4& viewProj, Vec3 world, V
     p->strokesApplied++;
 }
 
-// One decal-brush stamp: the tip image (built-in shape or imported texture) is projected
-// onto the surface through a slab centred at the hit, oriented by the hit triangle's own
-// normal, and alpha-overed onto the decal layer. Same ownership discipline as the paint
-// stamp (camera-nearest wins each shared texel) so a drag never bleeds onto the far side
-// of an overlapping UV island. This replaced the old decal-object list: a brush follows
-// the cursor, so "where will it land" is answered by the cursor itself.
+// One decal-brush stamp, rasterised ON THE CPU into the active layer rect.
+//
+// Why not the GPU pass: the stamp lives in UV space but is defined in world space, and
+// every GPU-side ingredient measured unreliable exactly where the user looks -- the
+// wing: derivative-based LOD, scissor rects derived from one triangle's UV density
+// (the wing is several prims with disagreeing UV mappings, so neighbours got clipped
+// into a stretched quad), and shared-texel ownership. The CPU path evaluates, per layer
+// texel, the triangle that OWNS it (nearest camera depth, same rule as the ownership
+// pass), inverts that triangle's UV->world map exactly, and box-supersamples the tip at
+// the true minification ratio. Slow-ish (rect-sized, per stamp) but deterministic and
+// immune to the whole class of silent GPU misreads this feature kept hitting.
 static void stamp_decal(Painter* p, TargetPaint& tp, const M4& viewProj, const Hit& h) {
-    Gfx* g = p->gfx;
     const Tri& t = p->tris[h.tri];
     Vec3 n = v3cross(v3sub(t.b, t.a), v3sub(t.c, t.a));
     f32 nl = v3len(n);
     if (nl < 1e-8f) return;
     n.x /= nl; n.y /= nl; n.z /= nl;
+
+    // Tip source pixels (CPU side): built-in shape or imported image.
+    const u8* tip = 0; u32 tw = 0, th = 0;
+    if (p->brush.decalShape >= 0 && (u32)p->brush.decalShape < p->shapeCount) {
+        tip = p->shapePx[p->brush.decalShape]; tw = th = 256;
+    } else if (p->brush.decalShape == -1 && p->brush.decalSlot >= 0 &&
+               (u32)p->brush.decalSlot < p->customCount) {
+        u32 sl = (u32)p->brush.decalSlot;
+        tip = p->customPx[sl]; tw = p->customW[sl]; th = p->customH[sl];
+    }
+    if (!tip || !tw || !th) return;
+
+    f32 decalW = p->brush.radius * 2.0f;
+    f32 decalH = decalW;
+    if (p->brush.decalShape == -1 && p->brush.decalSlot >= 0 &&
+        (u32)p->brush.decalSlot < p->customCount && p->customW[p->brush.decalSlot])
+        decalH = decalW * (f32)p->customH[p->brush.decalSlot] / (f32)p->customW[p->brush.decalSlot];
+    if (!(decalW > 1e-6f) || !(decalH > 1e-6f)) return;
+
+    // Stamp basis (same convention as the old GPU pass): x/y in-plane, z = normal.
     Vec3 up = (fabsf(n.y) > 0.9f) ? v3(1, 0, 0) : v3(0, 1, 0);
     Vec3 xr = v3cross(up, n);
     f32 xl = v3len(xr);
@@ -660,52 +784,159 @@ static void stamp_decal(Painter* p, TargetPaint& tp, const M4& viewProj, const H
     xr.x /= xl; xr.y /= xl; xr.z /= xl;
     Vec3 yr = v3cross(n, xr);
 
-    // decal-local -> world, then invert by transpose (orthonormal basis).
-    M4 d2w; ZeroMemory(&d2w, sizeof(d2w));
-    d2w.m[0] = xr.x; d2w.m[1] = yr.x; d2w.m[2] = n.x;
-    d2w.m[4] = xr.y; d2w.m[5] = yr.y; d2w.m[6] = n.y;
-    d2w.m[8] = xr.z; d2w.m[9] = yr.z; d2w.m[10] = n.z;
-    d2w.m[12] = h.world.x; d2w.m[13] = h.world.y; d2w.m[14] = h.world.z; d2w.m[15] = 1;
-    M4 inv; ZeroMemory(&inv, sizeof(inv));
-    for (int r = 0; r < 3; r++) for (int c = 0; c < 3; c++) inv.m[r * 4 + c] = d2w.m[c * 4 + r];
-    inv.m[12] = -(d2w.m[12] * inv.m[0] + d2w.m[13] * inv.m[4] + d2w.m[14] * inv.m[8]);
-    inv.m[13] = -(d2w.m[12] * inv.m[1] + d2w.m[13] * inv.m[5] + d2w.m[14] * inv.m[9]);
-    inv.m[14] = -(d2w.m[12] * inv.m[2] + d2w.m[13] * inv.m[6] + d2w.m[14] * inv.m[10]);
-    inv.m[15] = 1;
+    u32 idx[1024];
+    bool overflow = false;
+    u32 nTri = bvh_sphere_query(&p->bvh, h.world, p->brush.radius, idx, 1024, &overflow);
 
-    ID3D11ShaderResourceView* srv =
-        (p->brush.decalShape >= 0 && (u32)p->brush.decalShape < p->shapeCount)
-            ? p->shapeTex[p->brush.decalShape].srv
-        : (p->brush.decalShape == -1 && p->brush.decalSlot >= 0 && (u32)p->brush.decalSlot < p->customCount)
-            ? p->customTex[p->brush.decalSlot].srv
-        : 0;
-    if (!srv) return;
-
-    SceneCB s;
-    fill_scene(p, tp, viewProj, &s);
-    s.decalInv = inv;
-    s.decalW = p->brush.radius * 2.0f;          // stamp diameter follows the brush radius
-    s.decalH = s.decalW;
-    if (p->brush.decalShape == -1 && p->brush.decalSlot >= 0 &&
-        (u32)p->brush.decalSlot < p->customCount && p->customW[p->brush.decalSlot])
-        s.decalH = s.decalW * (f32)p->customH[p->brush.decalSlot] / (f32)p->customW[p->brush.decalSlot];
-    s.slabDepth = p->brush.radius;              // half-thickness scales with the stamp
-    s.decalOpacity = p->brush.opacity;
+    // Candidate triangles: everything the brush sphere reaches on this target. The
+    // sphere query has a fixed cap; when it overflows (dense fuselage regions) fall
+    // back to scanning the target's triangle range with a world-bbox reject -- same
+    // set, just enumerated differently. Getting this set wrong silently drops the
+    // whole stamp (measured: overflow -> wrote=0 -> "magenta stamped 0 texels").
+    static u32 s_cand[65536];
+    u32 nCand = 0;
+    if (!overflow) {
+        for (u32 i = 0; i < nTri && nCand < 65536; i++)
+            if (p->tris[idx[i]].target == (i32)tp.target) s_cand[nCand++] = idx[i];
+    } else {
+        const TargetInfo* ti = &p->mesh->targets[tp.target];
+        for (u32 i = 0; i < ti->triCount && nCand < 65536; i++) {
+            u32 ti3 = ti->triStart + i;
+            const Tri& tr = p->tris[ti3];
+            f32 lox = ts_min(tr.a.x, ts_min(tr.b.x, tr.c.x)) - p->brush.radius;
+            f32 hix = ts_max(tr.a.x, ts_max(tr.b.x, tr.c.x)) + p->brush.radius;
+            f32 loy = ts_min(tr.a.y, ts_min(tr.b.y, tr.c.y)) - p->brush.radius;
+            f32 hiy = ts_max(tr.a.y, ts_max(tr.b.y, tr.c.y)) + p->brush.radius;
+            f32 loz = ts_min(tr.a.z, ts_min(tr.b.z, tr.c.z)) - p->brush.radius;
+            f32 hiz = ts_max(tr.a.z, ts_max(tr.b.z, tr.c.z)) + p->brush.radius;
+            if (h.world.x < lox || h.world.x > hix || h.world.y < loy || h.world.y > hiy ||
+                h.world.z < loz || h.world.z > hiz) continue;
+            s_cand[nCand++] = ti3;
+        }
+    }
     i32 x0, y0, x1, y1;
-    uv_rect_of(t, h.uv, p->brush.radius, tp.dw, tp.dh, &x0, &y0, &x1, &y1);
+    {
+        f32 u0 = 1e30f, v0 = 1e30f, u1 = -1e30f, v1 = -1e30f;
+        for (u32 i = 0; i < nCand; i++) {
+            const Tri& tr = p->tris[s_cand[i]];
+            u0 = ts_min(u0, ts_min(tr.uva.x, ts_min(tr.uvb.x, tr.uvc.x)));
+            u1 = ts_max(u1, ts_max(tr.uva.x, ts_max(tr.uvb.x, tr.uvc.x)));
+            v0 = ts_min(v0, ts_min(tr.uva.y, ts_min(tr.uvb.y, tr.uvc.y)));
+            v1 = ts_max(v1, ts_max(tr.uva.y, ts_max(tr.uvb.y, tr.uvc.y)));
+        }
+        if (nCand && u1 > u0 && v1 > v0) {
+            x0 = ts_max((i32)floorf(u0 * (f32)tp.dw) - 2, 0);
+            y0 = ts_max((i32)floorf(v0 * (f32)tp.dh) - 2, 0);
+            x1 = ts_min((i32)ceilf(u1 * (f32)tp.dw) + 2, (i32)tp.dw);
+            y1 = ts_min((i32)ceilf(v1 * (f32)tp.dh) + 2, (i32)tp.dh);
+        } else {
+            uv_rect_of(p->tris[h.tri], h.uv, p->brush.radius, tp.dw, tp.dh, &x0, &y0, &x1, &y1);
+            x0 = ts_max(x0, 0); y0 = ts_max(y0, 0);
+            x1 = ts_min(x1, (i32)tp.dw); y1 = ts_min(y1, (i32)tp.dh);
+        }
+    }
+    if (x1 <= x0 || y1 <= y0) return;
+    u32 rw = (u32)(x1 - x0), rh = (u32)(y1 - y0);
 
-    // Accumulate onto the existing decal layer: no clear, no per-stamp ownership, no
-    // Flush. The ownership map lives at the decal-res viewport (kind 1), shared by every
-    // stamp of the stroke; the drag that looked "dotted" was mostly the per-stamp
-    // full-atlas ownership + Flush starving the pointer of frames.
-    cbuf_update(g, &p->cbScene, &s, sizeof(s));
-    ensure_ownership(p, tp, viewProj, 1);
-    i32 li = (tp.activeLayer >= 0 && (u32)tp.activeLayer < tp.layerCount) ? tp.activeLayer : 0;
-    layer_pass(p, tp, &tp.layer[li], &p->shDecal, srv, g->blendAlpha, g->samplerLinear, false, 1,
-               x0, y0, x1, y1);
+    u8* buf = (u8*)malloc((size_t)rw * rh * 4);
+    if (!buf) return;
+    if (!tex_readback_rect_rgba8(p->gfx, &tp.layer[tp.activeLayer < 0 ? 0 : tp.activeLayer],
+                                 x0, y0, rw, rh, buf)) { free(buf); return; }
+
+    // Per-texel owner depth (camera-nearest wins, mirroring the ownership pass).
+    f32* bestZ = (f32*)malloc((size_t)rw * rh * sizeof(f32));
+    if (!bestZ) { free(buf); return; }
+    for (u32 i = 0; i < rw * rh; i++) bestZ[i] = 1e30f;
+
+    f32 ss = 1.0f;   // tip texels per layer texel, for supersample count
+    {
+        f32 dens = texels_per_world_unit(t, tp.dw, tp.dh);
+        f32 tipPerWorld = (f32)tw / decalW;
+        ss = tipPerWorld / ts_max(dens, 1e-3f);
+        ss = ts_clampf(ss, 1.0f, 4.0f);
+    }
+    u32 ssn = (u32)ss;
+
+    for (u32 ti = 0; ti < nCand; ti++) {
+        const Tri& tr = p->tris[s_cand[ti]];
+        // Face tilt vs stamp plane: planar projection stretches by 1/cos(theta).
+        Vec3 fn = v3cross(v3sub(tr.b, tr.a), v3sub(tr.c, tr.a));
+        f32 fnl = v3len(fn);
+        if (fnl < 1e-8f) continue;
+        if (fabsf(v3dot(fn, n) / fnl) < 0.5f) continue;
+        // UV bbox of this triangle, clipped to the rect.
+        f32 uu0 = ts_min(tr.uva.x, ts_min(tr.uvb.x, tr.uvc.x));
+        f32 uu1 = ts_max(tr.uva.x, ts_max(tr.uvb.x, tr.uvc.x));
+        f32 vv0 = ts_min(tr.uva.y, ts_min(tr.uvb.y, tr.uvc.y));
+        f32 vv1 = ts_max(tr.uva.y, ts_max(tr.uvb.y, tr.uvc.y));
+        i32 rx0 = ts_max((i32)floorf(uu0 * (f32)tp.dw), x0);
+        i32 ry0 = ts_max((i32)floorf(vv0 * (f32)tp.dh), y0);
+        i32 rx1 = ts_min((i32)ceilf(uu1 * (f32)tp.dw), x1);
+        i32 ry1 = ts_min((i32)ceilf(vv1 * (f32)tp.dh), y1);
+        // UV->world affine for this triangle.
+        Vec2 e1 = { tr.uvb.x - tr.uva.x, tr.uvb.y - tr.uva.y };
+        Vec2 e2 = { tr.uvc.x - tr.uva.x, tr.uvc.y - tr.uva.y };
+        f32 den = e1.x * e2.y - e1.y * e2.x;
+        if (fabsf(den) < 1e-12f) continue;
+        for (i32 y = ry0; y < ry1; y++) {
+            for (i32 x = rx0; x < rx1; x++) {
+                f32 u = ((f32)x + 0.5f) / (f32)tp.dw;
+                f32 v = ((f32)y + 0.5f) / (f32)tp.dh;
+                f32 du = u - tr.uva.x, dv = v - tr.uva.y;
+                f32 b1 = (du * e2.y - dv * e2.x) / den;
+                f32 b2 = (e1.x * dv - e1.y * du) / den;
+                f32 b0 = 1.0f - b1 - b2;
+                if (b0 < 0.0f || b1 < 0.0f || b2 < 0.0f) continue;
+                Vec3 wpos = v3(tr.a.x * b0 + tr.b.x * b1 + tr.c.x * b2,
+                               tr.a.y * b0 + tr.b.y * b1 + tr.c.y * b2,
+                               tr.a.z * b0 + tr.b.z * b1 + tr.c.z * b2);
+                Vec4 cp = m4xform(viewProj, wpos.x, wpos.y, wpos.z, 1.0f);
+                f32 z = cp.w > 1e-9f ? cp.z / cp.w : 1e30f;
+                u32 o = (u32)(y - y0) * rw + (u32)(x - x0);
+                if (z >= bestZ[o]) continue;      // a nearer surface owns this texel
+                // Stamp-space coords.
+                Vec3 d = v3sub(wpos, h.world);
+                f32 lz = v3dot(d, n);
+                if (fabsf(lz) > p->brush.radius) continue;
+                f32 lx = v3dot(d, xr), ly = v3dot(d, yr);
+                f32 pu = lx / decalW + 0.5f, pv = 0.5f - ly / decalH;
+                if (pu < 0.0f || pv < 0.0f || pu >= 1.0f || pv >= 1.0f) continue;
+                // Box-supersample the tip at the true minification ratio.
+                u32 ar = 0, ag = 0, ab = 0, aa = 0;
+                {
+                    // simple ssn x ssn box over the tip texel the fragment lands in
+                    f32 tu = pu * (f32)tw - 0.5f, tv = pv * (f32)th - 0.5f;
+                    f32 half = 0.5f * ss;
+                    u32 cnt = 0;
+                    for (u32 sy = 0; sy < ssn; sy++) for (u32 sx = 0; sx < ssn; sx++) {
+                        f32 qu = tu + ((f32)sx + 0.5f) / (f32)ssn * 2.0f * half - half;
+                        f32 qv = tv + ((f32)sy + 0.5f) / (f32)ssn * 2.0f * half - half;
+                        i32 iu = (i32)floorf(qu + 0.5f), iv = (i32)floorf(qv + 0.5f);
+                        if (iu < 0 || iv < 0 || iu >= (i32)tw || iv >= (i32)th) continue;
+                        const u8* s = tip + ((size_t)iv * tw + iu) * 4;
+                        ar += s[0]; ag += s[1]; ab += s[2]; aa += s[3]; cnt++;
+                    }
+                    if (!cnt) continue;
+                    ar /= cnt; ag /= cnt; ab /= cnt; aa /= cnt;
+                }
+                f32 a = (aa / 255.0f) * p->brush.opacity;
+                if (a <= 0.002f) continue;
+                bestZ[o] = z;
+                u8* dpx = buf + (size_t)o * 4;
+                dpx[0] = (u8)(ar * a + dpx[0] * (1.0f - a) + 0.5f);
+                dpx[1] = (u8)(ag * a + dpx[1] * (1.0f - a) + 0.5f);
+                dpx[2] = (u8)(ab * a + dpx[2] * (1.0f - a) + 0.5f);
+                dpx[3] = (u8)(255.0f * a + dpx[3] * (1.0f - a) + 0.5f);
+            }
+        }
+    }
+    free(bestZ);
+    tex_upload_rect_rgba8(p->gfx, &tp.layer[tp.activeLayer < 0 ? 0 : tp.activeLayer],
+                          x0, y0, rw, rh, buf);
+    free(buf);
     tp.dirty = true;
     p->liveDirtyMask |= (1u << tp.target);
-    p->texelsPainted += (u64)ts_max(0, x1 - x0) * ts_max(0, y1 - y0);
+    p->texelsPainted += (u64)rw * rh;
     p->strokesApplied++;
 }
 
@@ -923,11 +1154,14 @@ i32 painter_import_decal_tex(Painter* p, const char* pathUtf8, u32 resampleEdge)
         }
     }
     Texture t;
-    bool ok = tex_create_rgba8_mipped(p->gfx, &t, fw, fh, use, fw * 4);
+    bool ok = tex_create_rgba8_mipped_cpu(p->gfx, &t, fw, fh, use, fw * 4);
+    u8* cp = (u8*)malloc((size_t)fw * fh * 4);   // before stbi frees `use`/px below
+    if (cp) memcpy(cp, use, (size_t)fw * fh * 4);
     stbi_image_free(px);
-    if (!ok) { ts_log(TS_LOG_ERROR, "decal texture create failed: %s", pathUtf8); return -1; }
+    if (!ok) { ts_log(TS_LOG_ERROR, "decal texture create failed: %s", pathUtf8); free(cp); return -1; }
     u32 slot = p->customCount++;
     p->customTex[slot] = t;
+    p->customPx[slot] = cp;   // CPU rasteriser reads the tip directly
     p->customW[slot] = fw;
     p->customH[slot] = fh;
     const char* base = strrchr(pathUtf8, '/');

@@ -119,10 +119,12 @@ struct Painter {
     CBuf        cbScene;      // viewProj + depth remap for the paint passes
     CBuf        cbBrush;      // brush parameters, PS b1, read only by the paint shader
     Texture     shapeTex[8];  // built-in decal shapes (alpha in A)
+    u8*         shapePx[8];   // CPU copies: the decal stamp rasterises on the CPU now
     u32         shapeCount;
     // User-imported decal images (png/jpg/tga/bmp via stb). A decal with shape == -1
     // samples customTex[texSlot] instead of a built-in shape.
     Texture     customTex[TS_MAX_CUSTOM_DECALS];
+    u8*         customPx[TS_MAX_CUSTOM_DECALS];
     char        customName[TS_MAX_CUSTOM_DECALS][64];
     u32         customW[TS_MAX_CUSTOM_DECALS], customH[TS_MAX_CUSTOM_DECALS];
     u32         customCount;

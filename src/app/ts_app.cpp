@@ -979,7 +979,7 @@ int main(int argc, char** argv) {
             }
         }
 
-        // Live-preview lock (the "落笔没效果，抬笔才出现" report): stamps must reach
+        // Live-preview lock (the "落笔没效果，抬笔才出现 report): stamps must reach
         // the COMPOSITE -- what the viewport samples -- before stroke_end. Read back
         // the composite right after painter_stroke_live: if it still equals the
         // pre-stroke bytes, the drag would be invisible until release.
@@ -1068,10 +1068,25 @@ int main(int argc, char** argv) {
             pn.brush.mode = TS_BRUSH_DECAL;
             pn.brush.decalShape = 0; pn.brush.decalSlot = -1;
             pn.brush.radius = 0.6f; pn.brush.hardness = 0.9f; pn.brush.opacity = 1.0f;
-            if (!painter_stroke_begin(&pn, h)) fails++;
+            Hit hW; ZeroMemory(&hW, sizeof(hW));
+            i32 box = 0, boy = 0; bool wingPick = false;
+            // Camera-independent spot: scan a few offsets until the ray lands on the
+            // model (wing in top view, wing/flank in the default 3/4 view). Use the
+            // TRUE aspect: picks at aspect 1.0 disagree with the rendered pixels off
+            // centre, and the pixel lock then samples background.
+            f32 asp = (f32)a.width / (f32)a.height;
+            const i32 ox[4] = { 170, 120, 220, -170 };
+            const i32 oy[4] = { 55, 20, 90, -40 };
+            for (int a2 = 0; a2 < 4 && !wingPick; a2++)
+                for (int b2 = 0; b2 < 4 && !wingPick; b2++) {
+                    Ray rw;
+                    cam_ray(&cam, asp, a.width / 2 + ox[a2], a.height / 2 + oy[b2], a.width, a.height, &rw);
+                    if (painter_pick(&pn, rw, &hW)) { wingPick = true; box = ox[a2]; boy = oy[b2]; }
+                }
+            if (!wingPick || !painter_stroke_begin(&pn, hW)) fails++;
             for (int i = 0; i < 12; i++) {
                 Hit h2;
-                cam_ray(&cam, 1.0f, a.width / 2 + i * 4, a.height / 2, a.width, a.height, &r);
+                cam_ray(&cam, asp, a.width / 2 + box + i * 4, a.height / 2 + boy, a.width, a.height, &r);
                 if (painter_pick(&pn, r, &h2)) painter_stroke_move(&pn, cam.viewProj, h2);
             }
             painter_stroke_end(&pn);
@@ -1091,7 +1106,9 @@ int main(int argc, char** argv) {
                     // Forensic picture: --selftest --screenshot x.png yields this frame,
                     // so a human can see what the pixel lock proved.
                     if (a.shot) write_png(a.shot, shot, off2.w, off2.h);
-                    const u8* p = shot + ((size_t)(off2.h / 2) * off2.w + off2.w / 2) * 4;
+                    // Sample the BEGIN dab (the scan hit -- guaranteed stamped), not the
+                    // frame centre: the decal block stamps where the scan hit.
+                    const u8* p = shot + ((size_t)(off2.h / 2 + boy) * off2.w + off2.w / 2 + box) * 4;
                     bool whiteSeen = p[0] > 110 && p[1] > 110 && p[2] > 100;
                     ts_log(whiteSeen ? TS_LOG_INFO : TS_LOG_ERROR,
                            "decal stamp visible at the brushed pixel: rgb(%u,%u,%u)%s",
@@ -1650,7 +1667,7 @@ int main(int argc, char** argv) {
                 }
                 // Live feedback: the viewport samples the composite texture, so the
                 // frame's stamps must be composited NOW or the drag looks dead until
-                // release (the "落笔没效果/抬笔才出现" report).
+                // release (the "落笔没效果抬笔才出现 report).
                 painter_stroke_live(&pn);
             }
         } else if (painting) {

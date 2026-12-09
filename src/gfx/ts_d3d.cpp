@@ -290,6 +290,115 @@ bool tex_create_rgba8_mipped(Gfx* g, Texture* t, u32 w, u32 h, const u8* src, u3
     return true;
 }
 
+bool tex_create_rgba8_mipped_cpu(Gfx* g, Texture* t, u32 w, u32 h, const u8* src, u32 srcRowPitch) {
+    ZeroMemory(t, sizeof(*t));
+    if (!w || !h || !src) return false;
+    u32 maxEdge = w > h ? w : h;
+    u32 levels = 1;
+    while ((1u << levels) <= maxEdge) levels++;
+    // Packed chain, alpha-weighted box downsample: colour averaged over coverage so
+    // transparent neighbours never darken (or lighten) the visible part, and alpha at
+    // coarse levels stays honest (0 where nothing was covered).
+    size_t total = 0;
+    { u32 mw = w, mh = h; for (u32 i = 0; i < levels; i++) { total += (size_t)mw * mh * 4; mw = mw > 1 ? mw / 2 : 1; mh = mh > 1 ? mh / 2 : 1; } }
+    u8* chain = (u8*)malloc(total);
+    if (!chain) return false;
+    u8* lvl = chain;
+    u32 mw = w, mh = h;
+    for (u32 y = 0; y < h; y++)
+        memcpy(lvl + (size_t)y * w * 4, src + (size_t)y * srcRowPitch, (size_t)w * 4);
+    for (u32 i = 1; i < levels; i++) {
+        u32 pw = mw, ph = mh;
+        u8* prev = lvl;
+        mw = mw > 1 ? mw / 2 : 1; mh = mh > 1 ? mh / 2 : 1;
+        lvl += (size_t)pw * ph * 4;
+        for (u32 y = 0; y < mh; y++) {
+            for (u32 x = 0; x < mw; x++) {
+                u32 acc[4] = { 0, 0, 0, 0 }, wa = 0;
+                for (u32 dy = 0; dy < 2; dy++) for (u32 dx = 0; dx < 2; dx++) {
+                    u32 sx = x * 2 + dx, sy = y * 2 + dy;
+                    if (sx >= pw || sy >= ph) continue;
+                    const u8* s = prev + ((size_t)sy * pw + sx) * 4;
+                    u32 a = s[3];
+                    acc[0] += s[0] * a; acc[1] += s[1] * a; acc[2] += s[2] * a; acc[3] += a;
+                    wa += a;
+                }
+                u8* d = lvl + ((size_t)y * mw + x) * 4;
+                if (wa) { d[0] = (u8)(acc[0] / wa); d[1] = (u8)(acc[1] / wa); d[2] = (u8)(acc[2] / wa); }
+                else { d[0] = d[1] = d[2] = 0; }
+                d[3] = (u8)(acc[3] / 4);
+            }
+        }
+    }
+    D3D11_TEXTURE2D_DESC d;
+    ZeroMemory(&d, sizeof(d));
+    d.Width = w; d.Height = h;
+    d.MipLevels = levels;
+    d.ArraySize = 1;
+    d.Format = DXGI_FORMAT_R8G8B8A8_UNORM;
+    d.SampleDesc.Count = 1;
+    d.Usage = D3D11_USAGE_DEFAULT;
+    d.BindFlags = D3D11_BIND_SHADER_RESOURCE;
+    D3D11_SUBRESOURCE_DATA* init = (D3D11_SUBRESOURCE_DATA*)malloc(sizeof(D3D11_SUBRESOURCE_DATA) * levels);
+    if (!init) { free(chain); return false; }
+    u8* p = chain;
+    mw = w; mh = h;
+    for (u32 i = 0; i < levels; i++) {
+        init[i].pSysMem = p;
+        init[i].SysMemPitch = mw * 4;
+        init[i].SysMemSlicePitch = 0;
+        p += (size_t)mw * mh * 4;
+        mw = mw > 1 ? mw / 2 : 1; mh = mh > 1 ? mh / 2 : 1;
+    }
+    HRESULT hr = g->dev->CreateTexture2D(&d, init, &t->tex);
+    free(init);
+    if (FAILED(hr)) { ts_log(TS_LOG_ERROR, "CreateTexture2D mipped-cpu %ux%u hr=0x%08lx", w, h, (unsigned long)hr); free(chain); return false; }
+    free(chain);
+    D3D11_SHADER_RESOURCE_VIEW_DESC sv;
+    ZeroMemory(&sv, sizeof(sv));
+    sv.Format = d.Format;
+    sv.ViewDimension = D3D11_SRV_DIMENSION_TEXTURE2D;
+    sv.Texture2D.MostDetailedMip = 0;
+    sv.Texture2D.MipLevels = -1;
+    if (FAILED(g->dev->CreateShaderResourceView(t->tex, &sv, &t->srv))) {
+        ts_log(TS_LOG_ERROR, "mipped-cpu SRV %ux%u failed", w, h);
+        return false;
+    }
+    t->w = w; t->h = h; t->srgb = false;
+    return true;
+}
+
+bool tex_readback_rect_rgba8(Gfx* g, Texture* t, i32 x, i32 y, u32 w, u32 h, u8* dst) {
+    D3D11_TEXTURE2D_DESC d;
+    t->tex->GetDesc(&d);
+    d.Format = (d.Format == DXGI_FORMAT_R8G8B8A8_UNORM_SRGB) ? DXGI_FORMAT_R8G8B8A8_UNORM : d.Format;
+    d.Usage = D3D11_USAGE_STAGING;
+    d.BindFlags = 0;
+    d.CPUAccessFlags = D3D11_CPU_ACCESS_READ;
+    d.MiscFlags = 0;
+    ID3D11Texture2D* stg = 0;
+    if (FAILED(g->dev->CreateTexture2D(&d, 0, &stg))) return false;
+    g->ctx->CopyResource(stg, t->tex);
+    D3D11_MAPPED_SUBRESOURCE mp;
+    bool ok = SUCCEEDED(g->ctx->Map(stg, 0, D3D11_MAP_READ, 0, &mp));
+    if (ok) {
+        for (u32 row = 0; row < h; row++) {
+            const u8* s = (const u8*)mp.pData + (size_t)(y + row) * mp.RowPitch + (size_t)x * 4;
+            memcpy(dst + (size_t)row * w * 4, s, (size_t)w * 4);
+        }
+        g->ctx->Unmap(stg, 0);
+    }
+    stg->Release();
+    return ok;
+}
+
+void tex_upload_rect_rgba8(Gfx* g, Texture* t, i32 x, i32 y, u32 w, u32 h, const u8* src) {
+    D3D11_BOX box;
+    box.left = (UINT)x; box.top = (UINT)y; box.front = 0;
+    box.right = (UINT)(x + (i32)w); box.bottom = (UINT)(y + (i32)h); box.back = 1;
+    g->ctx->UpdateSubresource(t->tex, 0, &box, src, w * 4, 0);
+}
+
 bool tex_create_fmt(Gfx* g, Texture* t, u32 w, u32 h, DXGI_FORMAT fmt, bool asRTV, bool asUAV) {
     ZeroMemory(t, sizeof(*t));
     D3D11_TEXTURE2D_DESC d;
@@ -611,6 +720,7 @@ bool tex_readback_rgba8(Gfx* g, Texture* t, u8* dst) {
     d.Usage = D3D11_USAGE_STAGING;
     d.BindFlags = 0;
     d.CPUAccessFlags = D3D11_CPU_ACCESS_READ;
+    d.MiscFlags = 0;   // source may carry GENERATE_MIPS (tip textures): invalid on staging
     ID3D11Texture2D* stg = 0;
     if (FAILED(g->dev->CreateTexture2D(&d, 0, &stg))) { ts_log(TS_LOG_ERROR, "staging alloc failed"); return false; }
     g->ctx->CopyResource(stg, t->tex);
