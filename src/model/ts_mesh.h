@@ -10,9 +10,12 @@
 //   .stl   -- REFUSED: triangle soup with no UVs and no materials, so it can never
 //             produce a paint target. Not a missing feature, a missing dimension.
 //
-// Measured on samples/V-12D.glb: 79 primitives but only 5 textured material
+// Measured on the former V-12D sample: 79 primitives but only 5 textured material
 // slots. Painting targets are therefore the textures, and a single texture is
-// commonly shared by dozens of primitives (60,647 triangles live on tex0).
+// commonly shared by dozens of primitives (60,647 triangles live on tex0). The
+// current sample (122_三_机, 14 targets / 91 prims) adds the reverse hazard: TWO
+// .mtl material names can reference the SAME baseColor image -- targets group by
+// image, never by material name, in either loader.
 //
 // The GLB stores every face corner as its own vertex (622,432 stored vs 396,471
 // referenced), so no welding is needed to look up UVs -- but it does mean ~36%

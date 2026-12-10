@@ -157,6 +157,31 @@ static void uri_decode(const char* uri, char* out, size_t cap) {
 
 // --------------------------------------------------------------------- loading
 
+// cgltf's default file reader calls fopen(), which asks the CRT to resolve the
+// UTF-8 bytes through the SYSTEM ANSI CODE PAGE -- an external .bin (or image) whose
+// name contains Chinese is "not found" on a GBK machine, silently. Same family as the
+// FindFirstFileA trap in AGENTS.md. Route cgltf's buffer loads through the W API.
+// malloc/free mirror cgltf_default_alloc/free, so the default release still fits.
+static cgltf_result cgltf_utf8_file_read(const cgltf_memory_options* memory_options,
+                                         const cgltf_file_options* file_options,
+                                         const char* path, cgltf_size* size, void** data) {
+    (void)memory_options; (void)file_options;
+    HANDLE h = ts_create_file(path, GENERIC_READ, FILE_SHARE_READ, OPEN_EXISTING, FILE_ATTRIBUTE_NORMAL);
+    if (h == INVALID_HANDLE_VALUE) return cgltf_result_file_not_found;
+    LARGE_INTEGER li;
+    if (!GetFileSizeEx(h, &li) || li.QuadPart < 0) { CloseHandle(h); return cgltf_result_io_error; }
+    cgltf_size fsz = (cgltf_size)li.QuadPart;
+    void* buf = malloc(fsz ? (size_t)fsz : 1);
+    if (!buf) { CloseHandle(h); return cgltf_result_out_of_memory; }
+    DWORD got = 0;
+    bool ok = ReadFile(h, buf, (DWORD)fsz, &got, NULL) != FALSE && got == (DWORD)fsz;
+    CloseHandle(h);
+    if (!ok) { free(buf); return cgltf_result_io_error; }
+    if (size) *size = fsz;
+    if (data) *data = buf;
+    return cgltf_result_success;
+}
+
 bool mesh_load_glb(MeshDB* m, const char* path) {
     ZeroMemory(m, sizeof(*m));
     arena_init(&m->arena, 512u << 20); // 512 MB reserve: 400k corners + staging
@@ -167,6 +192,7 @@ bool mesh_load_glb(MeshDB* m, const char* path) {
 
     cgltf_options opt;
     ZeroMemory(&opt, sizeof(opt));
+    opt.file.read = cgltf_utf8_file_read;
     cgltf_data* d = 0;
     if (cgltf_parse(&opt, (const uint8_t*)raw, len, &d) != cgltf_result_success) {
         // Name the payload so the UI-side "nothing happened" is self-explanatory: a
@@ -622,11 +648,20 @@ bool mesh_load_obj(MeshDB* m, const char* path) {
     ts_log(TS_LOG_INFO, "obj: v=%u vt=%u vn=%u tris=%u groups=%u objects=%u materials=%u",
            nV, nVt, nVn, nTri, nRun, nObj, nMtl);
 
-    // ---- targets: one per distinct map_Kd material, in material order
+    // ---- targets: one per distinct map_Kd TEXTURE, in material order. Two newmtl
+    // blocks that reference the same image must share one target -- the GLB contract is
+    // one texture = one atlas = one layer set. The 122 sample's MTL has exactly that
+    // (turret and headlight each appear under two UUID names); grouping per-material
+    // would rasterize the same baseColor into two atlases that never sync on screen.
     u32 mtlToTarget[64];
     for (u32 i = 0; i < 64; i++) mtlToTarget[i] = 0xFFFFFFFFu;
     for (u32 mi = 0; mi < nMtl; mi++) {
         if (!mtls[mi].tex[0]) continue;
+        bool dupe = false;
+        for (u32 mj = 0; mj < mi && !dupe; mj++)
+            if (mtls[mj].tex[0] && mtlToTarget[mj] != 0xFFFFFFFFu &&
+                !strcmp(mtls[mj].tex, mtls[mi].tex)) { mtlToTarget[mi] = mtlToTarget[mj]; dupe = true; }
+        if (dupe) continue;
         u32 t = m->targetCount;
         if (t >= TS_MAX_TARGETS) break;
         size_t tlen = 0;

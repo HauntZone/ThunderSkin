@@ -384,7 +384,50 @@ void wt_validate(TsReport* rep, const char* folder, const TsTemplate* t, bool is
 // Texture output
 // ---------------------------------------------------------------------------
 
+// The WT contract (wiki.warthunder.com/cdk/creation_camo, enforced by wt_validate):
+// camo textures must be SQUARE with a side in {128,256,512,1024,2048,4096}. Some
+// community models carry non-square diffuse maps (measured on the 122 sample: gun
+// 1024x512, ammo 1024x128, track 1024x256, barrel 64x256). The game samples those
+// UVs over the full [0,1]^2 of whatever file replaces the texture, so the only
+// transform that keeps skin and geometry aligned is a STRETCH to square --
+// letterboxing would shift every texel correspondence. Square sources pass through
+// untouched, which is what keeps the byte-exact export promise (spike2) intact.
 bool wt_write_texture(const char* path, const char* fmt, const u8* rgba, u32 w, u32 h, Arena* scratch) {
+    if (w != h) {
+        u32 S = 128;
+        while (S < (w > h ? w : h) && S < 4096) S <<= 1;
+        u8* sq = (u8*)arena_push(scratch, (size_t)S * S * 4, 16);
+        if (!sq) return false;
+        // bilinear, texel-centre aligned; the clamp happens BEFORE the floor so edge
+        // weights collapse to 0 instead of interpolating with a virtual outside row.
+        auto axis = [](f32 f, u32 n, i32* out, f32* tw) {
+            if (f < 0) f = 0;
+            if (f > (f32)(n - 1)) f = (f32)(n - 1);
+            i32 i0 = (i32)f;
+            *out = i0; *tw = f - (f32)i0;
+        };
+        for (u32 y = 0; y < S; y++) {
+            i32 y0, y1; f32 ty;
+            axis(((f32)y + 0.5f) * (f32)h / (f32)S - 0.5f, h, &y0, &ty);
+            y1 = (y0 + 1 < (i32)h) ? y0 + 1 : y0;
+            for (u32 x = 0; x < S; x++) {
+                i32 x0, x1; f32 tx;
+                axis(((f32)x + 0.5f) * (f32)w / (f32)S - 0.5f, w, &x0, &tx);
+                x1 = (x0 + 1 < (i32)w) ? x0 + 1 : x0;
+                const u8* p00 = rgba + ((size_t)y0 * w + x0) * 4;
+                const u8* p10 = rgba + ((size_t)y0 * w + x1) * 4;
+                const u8* p01 = rgba + ((size_t)y1 * w + x0) * 4;
+                const u8* p11 = rgba + ((size_t)y1 * w + x1) * 4;
+                u8* d = sq + ((size_t)y * S + x) * 4;
+                for (int c = 0; c < 4; c++) {
+                    f32 top = p00[c] + (p10[c] - p00[c]) * tx;
+                    f32 bot = p01[c] + (p11[c] - p01[c]) * tx;
+                    d[c] = (u8)(top + (bot - top) * ty + 0.5f);
+                }
+            }
+        }
+        rgba = sq; w = h = S;
+    }
     if (!strcmp(fmt, "tga")) return tga_write_rgba8(path, rgba, w, h, true);
     if (!strcmp(fmt, "dds32")) return dds_write_rgba8(path, rgba, w, h, 0, true);
     if (!strcmp(fmt, "dds")) {

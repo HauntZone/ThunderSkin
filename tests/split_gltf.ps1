@@ -1,14 +1,19 @@
 # tests/split_gltf.ps1 -- regenerates the .gltf test fixture (out/gltf_split/) from
-# samples/V-12D.glb: JSON chunk -> .gltf, bin chunk -> .bin, embedded images ->
+# the sample .glb in samples/: JSON chunk -> .gltf, bin chunk -> .bin, embedded images ->
 # external texture files referenced by uri. Exercises the cgltf uri paths of
 # mesh_load_glb. Run: powershell -File tests\split_gltf.ps1 (from the repo root).
-# Why string surgery: PS ConvertTo-Json flattens single-element arrays and
-# Set-Content -Encoding UTF8 adds a BOM -- both break cgltf_parse (docs/M0-results.md #13).
+# The sample name is Chinese (122_三_机), so it is resolved by wildcard: a PS 5.1 script
+# read without a BOM misinterprets non-ASCII literals, and this fixture must survive
+# sample swaps.
 $ErrorActionPreference = 'Stop'
-# Split samples/V-12D.glb into .gltf + external .bin + external image files using
+$glb = Get-ChildItem "$PWD\samples\*.glb" | Select-Object -First 1
+if (-not $glb) { throw "no .glb found in samples/"
+}
+$base = $glb.BaseName
+# Split into .gltf + external .bin + external image files using
 # minimal string surgery (PS JSON round-trip corrupts glTF: single-element arrays
 # collapse to scalars, UTF8 BOM breaks cgltf_parse).
-$bytes = [IO.File]::ReadAllBytes("$PWD\samples\V-12D.glb")
+$bytes = [IO.File]::ReadAllBytes($glb.FullName)
 $jsonLen = [BitConverter]::ToUInt32($bytes, 12)
 $json = [Text.Encoding]::UTF8.GetString($bytes, 20, $jsonLen)
 $binOff = 20 + $jsonLen + 8
@@ -18,7 +23,7 @@ $bin = New-Object byte[] $binLen
 
 $dst = "$PWD\out\gltf_split"
 New-Item -ItemType Directory -Force -Path "$dst\textures" | Out-Null
-[IO.File]::WriteAllBytes("$dst\V-12D.bin", $bin)
+[IO.File]::WriteAllBytes("$dst\$base.bin", $bin)
 
 $j = $json | ConvertFrom-Json
 $bvs = [Collections.Generic.List[object]]$j.bufferViews
@@ -44,6 +49,6 @@ foreach ($mm in [regex]::Matches($images, '\{"mimeType":"([^"]+)","bufferView":(
 }
 [void]$sb.Append($images.Substring($pos))
 $json2 = $json.Substring(0, $istart) + $sb.ToString() + $json.Substring($iend)
-$json2 = $json2.Replace('"buffers":[{"byteLength":', '"buffers":[{"uri":"V-12D.bin","byteLength":')
-[IO.File]::WriteAllText("$dst\V-12D.gltf", $json2, (New-Object Text.UTF8Encoding $false))
-"gltf=$((Get-Item "$dst\V-12D.gltf").Length) bin=$binLen textures=$((Get-ChildItem "$dst\textures").Count) imagesRewritten=$idx"
+$json2 = $json2.Replace('"buffers":[{"byteLength":', ('"buffers":[{"uri":"' + $base + '.bin","byteLength":'))
+[IO.File]::WriteAllText("$dst\$base.gltf", $json2, (New-Object Text.UTF8Encoding $false))
+"gltf=$((Get-Item "$dst\$base.gltf").Length) bin=$binLen textures=$((Get-ChildItem "$dst\textures").Count) imagesRewritten=$idx"

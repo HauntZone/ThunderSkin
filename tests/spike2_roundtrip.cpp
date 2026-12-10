@@ -89,7 +89,7 @@ static DiffStats rgba_diff_flipped(const u8* src, const u8* got, u32 w, u32 h) {
 }
 
 int main(int argc, char** argv) {
-    const char* path = (argc > 1) ? argv[1] : "samples/V-12D.glb";
+    const char* path = (argc > 1) ? argv[1] : "samples/122_三_机.glb";
 
     Gfx gfx;
     if (!gfx_create(&gfx, false)) return 2;

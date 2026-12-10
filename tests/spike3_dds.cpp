@@ -16,7 +16,7 @@
 #include "../vendor/stb_image.h"   // implementation lives in src/tex/ts_stb.cpp
 
 int main(int argc, char** argv) {
-    const char* srcPath = (argc > 1) ? argv[1] : "samples/textures/v_12d_c.jpg";
+    const char* srcPath = (argc > 1) ? argv[1] : "samples/textures/object_122tm_body_c_ussr_camo_green.jpg";
     TsBcnFormat fmt = (argc > 2 && strcmp(argv[2], "bc1") == 0) ? TS_BC1 : TS_BC3;
 
     int w = 0, h = 0, ch = 0;

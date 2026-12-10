@@ -15,8 +15,8 @@ enum TsTexKind { TS_TK_REPLACE = 0, TS_TK_SET = 1 };
 
 struct TsRule {
     TsTexKind kind;
-    char from[128];      // the game's internal texture name pattern, e.g. "v_12d_c*"
-    char to[128];        // our filename in the same folder, e.g. "v_12d.tga"
+    char from[128];      // the game's internal texture name pattern, e.g. "object_122tm_body_c*"
+    char to[128];        // our filename in the same folder, e.g. "object_122tm_body.tga"
     bool camoSkinTex;    // param:t="camo_skin_tex" -- ONLY valid inside set_tex
 };
 

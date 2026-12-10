@@ -85,7 +85,7 @@ set_tex     { from:t="m1a1_abrams_body_c*" to:t="m1a1_abrams_body.tga" param:t="
 
 ```
 usage: thunderskin.exe [options]
-  --load <file>           模型文件 .glb/.gltf/.obj（默认 samples/V-12D.glb）
+  --load <file>           模型文件 .glb/.gltf/.obj（默认 samples/122_三_机.glb）
   --headless              不开窗口
   --frames <n>            无头模式渲染帧数（默认 1）
   --screenshot <f.png>    把最后一帧写成 PNG
@@ -137,7 +137,7 @@ src/tex/      BC1/BC3 编解码、DDS/TGA/PNG 写出
 src/wt/       UserSkins .blk 解析/生成、官方规则校验器
 tests/        spike1–4、probe_winding、probe_cull
 vendor/       第三方单头文件库（版本以 SHA-256 钉版，见 VENDOR.md）
-samples/      示例模型 V-12D（glb/obj/stl/zip）+ 贴图
+samples/      示例模型 122_三_机（glb/obj/mtl/zip + 贴图；stl 是"拒绝加载"回归用例的占位文件）
 docs/         M0-results.md：全部实测记录（环境结论、每个 bug 的判据与修法）
 build/        产物（*.exe 及测试输出，可随时删除重建）
 out/          测试/取证截图与自检导出目录（可随时删除）
@@ -147,11 +147,11 @@ out/          测试/取证截图与自检导出目录（可随时删除）
 
 - **D3D11 而非 OpenGL**：开发机实测无硬件 OpenGL（任何 GL 上下文都是软件后备），
   绝不引入 raylib/glfw/SDL-GL。着色器经 `d3dcompiler_47.dll` 运行时编译，无着色器工具链。
-- **绘制目标是"按贴图分组"而不是"按网格部件分组"**：V-12D 的 79 个 primitive / 61 个 node
-  收敛成 5 个绘制目标（一张纹理 = 一张图集 = 一套图层）。
-- **共享 UV 是图集的硬限制，不是 bug**：V-12D 一张 512² 图集 99.94% 的 texel 被两个部件双重
-  映射。所有权 pass 只决定"谁赢得"一个 texel，无法让采样同一 texel 的两个表面显示不同颜色——
-  面板会如实说明这一点。
+- **绘制目标是"按贴图分组"而不是"按网格部件分组"**：122_三_机 的 91 个 primitive / 256 个 node
+  收敛成 14 个绘制目标（一张纹理 = 一张图集 = 一套图层）。
+- **共享 UV 是图集的硬限制，不是 bug**：122 模型的火箭弹架与履带图集（target 12/13）里
+  100% 的 texel 被 2 个以上部件双重映射，机身 2048² 图集也有 22%。所有权 pass 只决定"谁赢得"
+  一个 texel，无法让采样同一 texel 的两个表面显示不同颜色——面板会如实说明这一点。
 - **逐字节精确的管线**：绘制目标用 `R8G8B8A8_UNORM`（`_SRGB` 实测引入最高 73 个色阶的静默色差）；
   行约定 v=0 = 第 0 行，导出不再翻转；未触碰的贴图直接回读原字节。
 - **贴花章走 CPU 光栅化**：GPU 路径的自动 LOD / scissor / 归属权在多 prim 异 UV 映射区

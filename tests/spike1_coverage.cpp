@@ -108,7 +108,7 @@ static u64 gpu_covered(Gfx* g, u32 w, u32 h, const Buffer* vb, const Buffer* ib,
 }
 
 int main(int argc, char** argv) {
-    const char* path = (argc > 1) ? argv[1] : "samples/V-12D.glb";
+    const char* path = (argc > 1) ? argv[1] : "samples/122_三_机.glb";
 
     Gfx gfx;
     if (!gfx_create(&gfx, false)) { ts_log(TS_LOG_ERROR, "no D3D11 device"); return 2; }
@@ -120,7 +120,7 @@ int main(int argc, char** argv) {
 
     if (mesh.targetCount == 0) { ts_log(TS_LOG_ERROR, "no paint targets found"); return 2; }
 
-    // Pick the biggest target (the 2048^2 body map on V-12D).
+    // Pick the biggest target (the 2048^2 body map on the sample model).
     u32 best = 0;
     for (u32 i = 1; i < mesh.targetCount; i++) if (mesh.targets[i].res > mesh.targets[best].res) best = i;
     TargetInfo* ti = &mesh.targets[best];

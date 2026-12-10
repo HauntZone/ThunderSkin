@@ -33,7 +33,7 @@ static void usage() {
         "ThunderSkin -- War Thunder livery tool (D3D11, C++)\n"
         "\n"
         "usage: thunderskin.exe [options]\n"
-        "  --load <file>           model to open: .glb/.gltf/.obj (default samples/V-12D.glb).\n"
+        "  --load <file>           model to open: .glb/.gltf/.obj (default samples/122_三_机.glb).\n"
     "                          .stl is refused: no UVs/materials means no paint target.\n"
         "  --headless              no window\n"
         "  --frames <n>            frames to render headless (default 1)\n"
@@ -66,7 +66,7 @@ static void usage() {
 }
 
 struct Args {
-    const char* load = "samples/V-12D.glb";
+    const char* load = "samples/122_三_机.glb";
     const char* shot = 0;
     const char* exportDir = 0;
     const char* fmt = "dds";
@@ -269,6 +269,31 @@ static int run_export(Painter* pn, TsTemplate* tmpl, AppState* st, const char* f
         ts_log(TS_LOG_WARN, "renamed for the game: %s", tmpl->renames[i]);
     }
     ensure_dir(st->exportDir);
+
+    // The output contract is "exactly one .blk and the textures it references".
+    // Re-exporting after a model swap used to leave yesterday's .blk and atlases
+    // beside today's -- the validator then (correctly) failed the folder on two
+    // .blk files and unreferenced textures, and the GAME would have picked an
+    // arbitrary one. Sweep the file types this tool writes before writing ours.
+    {
+        u32 swept = 0;
+        const char* pats[3] = { "*.blk", "*.dds", "*.tga" };
+        for (int e = 0; e < 3; e++) {
+            char pat[600];
+            snprintf(pat, sizeof(pat), "%s/%s", st->exportDir, pats[e]);
+            TsFind fd;
+            if (!ts_find_first(pat, &fd)) continue;
+            do {
+                if (fd.isDir) continue;
+                char old[600];
+                snprintf(old, sizeof(old), "%s/%s", st->exportDir, fd.name);
+                wchar_t wold[1024];
+                if (ts_to_wide(old, wold, 1024) && DeleteFileW(wold)) swept++;
+            } while (ts_find_next(&fd));
+            ts_find_close(&fd);
+        }
+        if (swept) ts_log(TS_LOG_INFO, "export: replaced %u stale file(s) in %s", swept, st->exportDir);
+    }
 
     // The .blk must name the files we actually write, so the extension follows the
     // chosen format. Work on a copy so the template keeps its original names.
@@ -777,27 +802,64 @@ int main(int argc, char** argv) {
     if (a.selftest) {
         int fails = 0;
         ts_log(TS_LOG_INFO, "--- selftest: paint / undo / export ---");
+        ensure_dir("out");   // decal-tip fixture and export folders land here
         if (pn.tpCount == 0) { ts_log(TS_LOG_ERROR, "no paint targets"); return 1; }
 
         // Pick FIRST, then bind the test to the target the ray actually hit. Reading
         // pn.tp[0] while the stroke lands on another atlas is exactly how this test
         // reported "stroke changed 0 texels" for a pipeline that was working.
+        //
+        // The anchor is the LARGEST atlas, not blindly the screen centre. V-12D's body
+        // happened to fill the centre; on the 122 the centre ray lands on the gun
+        // barrel (a 1024x512 strip) and the +-offset picks that follow leave it, so a
+        // probe against the centre's target measured a layer the stroke never touched.
+        // Scanning near the centre for a hit on the biggest target keeps every lock on
+        // the surface its assertion is about (the AGENTS.md false-0 lesson).
+        u32 big = 0;
+        for (u32 i = 1; i < pn.tpCount; i++)
+            if ((u64)pn.tp[i].w * pn.tp[i].h > (u64)pn.tp[big].w * pn.tp[big].h) big = i;
         Ray r;
-        cam_ray(&cam, 1.0f, a.width / 2, a.height / 2, a.width, a.height, &r);
         Hit h;
-        bool picked = painter_pick(&pn, r, &h);
-        ts_log(picked ? TS_LOG_INFO : TS_LOG_ERROR, "pick at screen centre: %s (target %d, tri %u)",
-               picked ? "hit" : "MISS", picked ? h.target : -1, h.tri);
-        if (!picked) fails++;
+        bool picked = false;
+        i32 ax = a.width / 2, ay = a.height / 2;
+        f32 aspA = (f32)a.width / (f32)a.height;
+        const i32 sr[6] = { 0, 60, 120, 200, 280, 360 };
+        for (int ri = 0; ri < 6 && !picked; ri++) {
+            i32 nray = ri ? 12 : 1;
+            for (int k = 0; k < nray && !picked; k++) {
+                f32 ang = 6.2831853f * (f32)k / (f32)nray + ri * 0.35f;
+                i32 px = ax + (i32)(sr[ri] * cosf(ang));
+                i32 py = ay + (i32)(sr[ri] * sinf(ang));
+                if (px < 0 || py < 0 || px >= (i32)a.width || py >= (i32)a.height) continue;
+                Ray rr; Hit hh;
+                cam_ray(&cam, aspA, px, py, a.width, a.height, &rr);
+                if (painter_pick(&pn, rr, &hh) && hh.target == (i32)pn.tp[big].target) {
+                    h = hh; ax = px; ay = py; picked = true;
+                }
+            }
+        }
+        ts_log(picked ? TS_LOG_INFO : TS_LOG_ERROR,
+               "anchor pick on largest target %u: %s at (%d,%d) (tri %u)",
+               pn.tp[big].target, picked ? "hit" : "MISS", ax, ay, h.tri);
+        if (!picked) {
+            cam_ray(&cam, aspA, a.width / 2, a.height / 2, a.width, a.height, &r);
+            picked = painter_pick(&pn, r, &h);
+            if (!picked) fails++;
+        }
 
         TargetPaint* tpp = nullptr;
         for (u32 i = 0; i < pn.tpCount; i++) if (pn.tp[i].target == (u32)h.target) { tpp = &pn.tp[i]; break; }
         if (!tpp) tpp = &pn.tp[0];
         TargetPaint& tp = *tpp;
-        u32 res = tp.w;
-        size_t bytes = (size_t)res * res * 4;
-        u8* before = (u8*)malloc(bytes);
-        u8* after = (u8*)malloc(bytes);
+        // res*res everywhere was a square-atlas assumption: the 122 ships 1024x512,
+        // 1024x256, 512x256, 1024x128 and 64x256 atlases. Buffers are sized for the
+        // LARGEST target; every probe indexes (uv * w, uv * h) with stride w.
+        u32 res = tp.w, resH = tp.h;
+        size_t bytes = (size_t)res * resH * 4;
+        size_t bigBytes = (size_t)pn.tp[big].w * pn.tp[big].h * 4;
+        if (bigBytes < bytes) bigBytes = bytes;
+        u8* before = (u8*)malloc(bigBytes);
+        u8* after = (u8*)malloc(bigBytes);
         painter_readback(&pn, tp.target, before);
 
         if (picked) {
@@ -805,10 +867,10 @@ int main(int argc, char** argv) {
             pn.brush.color[0] = 1.0f; pn.brush.color[1] = 0.0f; pn.brush.color[2] = 0.0f;
             pn.brush.mode = TS_BRUSH_COLOUR;
             if (!painter_stroke_begin(&pn, h)) fails++;
-            // Move along the surface by re-picking a fan of rays near the centre.
+            // Move along the surface by re-picking a fan of rays near the anchor.
             for (int i = 0; i < 24; i++) {
                 Hit h2;
-                cam_ray(&cam, 1.0f, a.width / 2 + i * 3, a.height / 2, a.width, a.height, &r);
+                cam_ray(&cam, 1.0f, ax + i * 3, ay, a.width, a.height, &r);
                 if (painter_pick(&pn, r, &h2)) painter_stroke_move(&pn, cam.viewProj, h2);
             }
             painter_stroke_end(&pn);
@@ -820,7 +882,7 @@ int main(int argc, char** argv) {
                 u8* lay = (u8*)malloc(bytes);
                 if (tex_readback_rgba8(&gfx, &tp.layer[0], lay)) {
                     u64 nz = 0;
-                    for (size_t i = 0; i < (size_t)res * res; i++) if (lay[i * 4 + 3]) nz++;
+                    for (size_t i = 0; i < (size_t)res * resH; i++) if (lay[i * 4 + 3]) nz++;
                     ts_log(nz ? TS_LOG_INFO : TS_LOG_ERROR, "paint LAYER has %llu texel(s) with alpha>0",
                            (unsigned long long)nz);
                 }
@@ -828,11 +890,11 @@ int main(int argc, char** argv) {
             }
 
             u64 changed = 0;
-            for (size_t i = 0; i < (size_t)res * res; i++)
+            for (size_t i = 0; i < (size_t)res * resH; i++)
                 if (memcmp(before + i * 4, after + i * 4, 4)) changed++;
             ts_log(changed > 100 ? TS_LOG_INFO : TS_LOG_ERROR,
-                   "stroke changed %llu texel(s) of %u (%.2f%%)", (unsigned long long)changed, res * res,
-                   100.0 * changed / (res * res));
+                   "stroke changed %llu texel(s) of %u (%.2f%%)", (unsigned long long)changed, res * resH,
+                   100.0 * changed / ((double)res * resH));
             if (changed <= 100) fails++;
 
             // What-you-click-is-what-you-see lock (bug #15): render one frame from this same
@@ -847,7 +909,7 @@ int main(int argc, char** argv) {
                     gfx_end(&gfx);
                     u8* shot = (u8*)malloc((size_t)off.w * off.h * 4);
                     if (shot && tex_readback_rgba8(&gfx, &off, shot)) {
-                        const u8* p = shot + ((size_t)(off.h / 2) * off.w + off.w / 2) * 4;
+                        const u8* p = shot + ((size_t)ay * off.w + ax) * 4;
                         bool redSeen = p[0] > 90 && p[1] < 60 && p[2] < 60;
                         ts_log(redSeen ? TS_LOG_INFO : TS_LOG_ERROR,
                                "stroke visible at the picked pixel: rgb(%u,%u,%u)%s",
@@ -864,7 +926,7 @@ int main(int argc, char** argv) {
             painter_undo(&pn);
             painter_readback(&pn, tp.target, after);
             u64 diffAfterUndo = 0;
-            for (size_t i = 0; i < (size_t)res * res; i++)
+            for (size_t i = 0; i < (size_t)res * resH; i++)
                 if (memcmp(before + i * 4, after + i * 4, 4)) diffAfterUndo++;
             ts_log(diffAfterUndo == 0 ? TS_LOG_INFO : TS_LOG_ERROR,
                    "undo: %s (%llu texel(s) still differ)",
@@ -873,8 +935,8 @@ int main(int argc, char** argv) {
             if (diffAfterUndo) fails++;
         }
 
-        // Stroke-continuity lock (the "brush breaks into dashes" fix). The V-12D centre
-        // row is paintable for roughly +-72 px around centre; jump to the far edge of
+        // Stroke-continuity lock (the "brush breaks into dashes" fix). The sample model's
+        // centre row is paintable for roughly +-72 px around centre; jump to the far edge of
         // that band in ONE move (a gap a whole frame wide) and demand:
         //   density: stamps >= len/(0.33*radius) -- the dead-interpolation bug
         //     (u32-truncating ts_max on a float step) stamped exactly 1 per move
@@ -889,10 +951,13 @@ int main(int argc, char** argv) {
             Hit h2; ZeroMemory(&h2, sizeof(h2));
             u32 offPx = 0;
             u64 stampsBefore = 0, stamps = 0;
-            for (u32 px = 72; px >= 48 && !offPx; px -= 6) {   // longest reliable jump first
+            // Longest reliable jump first, and it must stay ON the anchor target: a jump
+            // onto another atlas writes a layer this probe does not read (measured on the
+            // 122, where barrel-centre offsets leave the gun strip).
+            for (u32 px = 72; px >= 12 && !offPx; px -= 6) {
                 Hit hc;
-                cam_ray(&cam, 1.0f, a.width / 2 + (int)px, a.height / 2, a.width, a.height, &r);
-                if (painter_pick(&pn, r, &hc)) { offPx = px; h2 = hc; }
+                cam_ray(&cam, 1.0f, ax + (int)px, ay, a.width, a.height, &r);
+                if (painter_pick(&pn, r, &hc) && hc.target == h.target) { offPx = px; h2 = hc; }
             }
             if (!offPx) {
                 ts_log(TS_LOG_WARN, "continuity: no reachable second pick near centre, skipped");
@@ -901,6 +966,11 @@ int main(int argc, char** argv) {
                 u32 need = (u32)(len / (pn.brush.radius * 0.33f));
                 stampsBefore = pn.strokesApplied;
                 if (!painter_stroke_begin(&pn, h)) fails++;
+                // stroke_begin alone does not stamp -- the window loop lands the first dab
+                // with an explicit move onto the same hit ("dab lands on button-down").
+                // Without it, the interpolated chord to h2 can miss the begin island when
+                // the two hits are far apart in UV.
+                painter_stroke_move(&pn, cam.viewProj, h);
                 painter_stroke_move(&pn, cam.viewProj, h2);
                 stamps = pn.strokesApplied - stampsBefore;
                 painter_stroke_end(&pn);
@@ -920,19 +990,23 @@ int main(int argc, char** argv) {
                     if (tex_readback_rgba8(&gfx, &tp.layer[0], lay)) {
                         int ends = 0;
                         const Vec2 ev[2] = { h.uv, h2.uv };
+                        bool ep[2] = { false, false };
                         for (int e = 0; e < 2; e++) {
-                            i32 cx = (i32)(ev[e].x * (f32)res), cy = (i32)(ev[e].y * (f32)res);
+                            i32 cx = (i32)(ev[e].x * (f32)res), cy = (i32)(ev[e].y * (f32)resH);
                             bool painted = false;
                             for (i32 dy = -8; dy <= 8 && !painted; dy++)
                                 for (i32 dx = -8; dx <= 8 && !painted; dx++) {
                                     i32 x = cx + dx, y = cy + dy;
-                                    if (x < 0 || y < 0 || x >= (i32)res || y >= (i32)res) continue;
+                                    if (x < 0 || y < 0 || x >= (i32)res || y >= (i32)resH) continue;
                                     if (lay[((size_t)y * res + x) * 4 + 3]) painted = true;
                                 }
+                            ep[e] = painted;
                             ends += painted ? 1 : 0;
                         }
                         ts_log(ends == 2 ? TS_LOG_INFO : TS_LOG_ERROR,
-                               "continuity: stroke endpoints %d/2 painted%s", ends,
+                               "continuity: stroke endpoints %d/2 painted (begin=%d end=%d at uv %.3f,%.3f / %.3f,%.3f)%s",
+                               ends, ep[0] ? 1 : 0, ep[1] ? 1 : 0,
+                               ev[0].x, ev[0].y, ev[1].x, ev[1].y,
                                ends == 2 ? "" : " -- stamps land off the trail");
                         if (ends != 2) fails++;
                     }
@@ -948,7 +1022,7 @@ int main(int argc, char** argv) {
                 u32 farPx = 0; Hit hf; ZeroMemory(&hf, sizeof(hf));
                 for (u32 px = 60; px <= 380; px += 10) {
                     Hit h2;
-                    cam_ray(&cam, 1.0f, a.width / 2 + (int)px, a.height / 2, a.width, a.height, &r);
+                    cam_ray(&cam, 1.0f, ax + (int)px, ay, a.width, a.height, &r);
                     if (painter_pick(&pn, r, &h2)) { farPx = px; hf = h2; }
                 }
                 if (farPx) {
@@ -993,7 +1067,7 @@ int main(int argc, char** argv) {
                 painter_stroke_live(&pn);
                 painter_readback(&pn, tp.target, after);
                 u64 dLive = 0;
-                for (size_t i = 0; i < (size_t)res * res; i++)
+                for (size_t i = 0; i < (size_t)res * resH; i++)
                     if (memcmp(before + i * 4, after + i * 4, 4)) dLive++;
                 okLive = dLive > 100;
                 ts_log(okLive ? TS_LOG_INFO : TS_LOG_ERROR,
@@ -1012,16 +1086,17 @@ int main(int argc, char** argv) {
         // Painted at an OFFSET hit: the later decal pixel test owns the screen centre.
         if (picked) {
             Hit hL; ZeroMemory(&hL, sizeof(hL));
-            for (u32 px = 30; px <= 60 && !hL.hit; px += 6) {
-                cam_ray(&cam, 1.0f, a.width / 2 + (int)px, a.height / 2, a.width, a.height, &r);
-                painter_pick(&pn, r, &hL);
+            for (u32 px = 30; px <= 90 && !hL.hit; px += 6) {
+                Hit hc;
+                cam_ray(&cam, 1.0f, ax + (int)px, ay, a.width, a.height, &r);
+                if (painter_pick(&pn, r, &hc) && hc.target == h.target) hL = hc;
             }
             if (!hL.hit) {
                 ts_log(TS_LOG_WARN, "layers: no offset pick for the layer test, skipped");
             } else {
                 pn.brush.mode = TS_BRUSH_COLOUR;
                 pn.brush.radius = 0.6f; pn.brush.hardness = 0.9f; pn.brush.opacity = 1.0f;
-                i32 lx = (i32)(hL.uv.x * (f32)res), ly = (i32)(hL.uv.y * (f32)res);
+                i32 lx = (i32)(hL.uv.x * (f32)res), ly = (i32)(hL.uv.y * (f32)resH);
                 size_t loff = ((size_t)ly * res + lx) * 4;
                 bool okRed = false, okBlueTop = false, okHide = false, okDel = false;
                 pn.brush.color[0] = 1.0f; pn.brush.color[1] = 0.0f; pn.brush.color[2] = 0.0f;
@@ -1050,7 +1125,7 @@ int main(int argc, char** argv) {
         painter_regen_camo(&pn, tp.target, cam.viewProj);
         painter_readback(&pn, tp.target, after);
         u64 camoChanged = 0;
-        for (size_t i = 0; i < (size_t)res * res; i++) if (memcmp(before + i * 4, after + i * 4, 4)) camoChanged++;
+        for (size_t i = 0; i < (size_t)res * resH; i++) if (memcmp(before + i * 4, after + i * 4, 4)) camoChanged++;
         ts_log(camoChanged > 1000 ? TS_LOG_INFO : TS_LOG_WARN, "camo layer changed %llu texel(s)",
                (unsigned long long)camoChanged);
         pn.camo[tp.target].visible = false;
@@ -1070,18 +1145,23 @@ int main(int argc, char** argv) {
             pn.brush.radius = 0.6f; pn.brush.hardness = 0.9f; pn.brush.opacity = 1.0f;
             Hit hW; ZeroMemory(&hW, sizeof(hW));
             i32 box = 0, boy = 0; bool wingPick = false;
-            // Camera-independent spot: scan a few offsets until the ray lands on the
-            // model (wing in top view, wing/flank in the default 3/4 view). Use the
-            // TRUE aspect: picks at aspect 1.0 disagree with the rendered pixels off
-            // centre, and the pixel lock then samples background.
+            // Camera-independent spot: scan a coarse grid for a hit ON THE ANCHOR TARGET
+            // (the probe reads that target's layer). V-12D's fixed wing offsets happened
+            // to work because the airframe fills those rays; on the tank the centre is
+            // turret/gun/track territory, so search +-260 px around the centre instead.
+            // Use the TRUE aspect: picks at aspect 1.0 disagree with the rendered pixels
+            // off centre, and the pixel lock then samples background.
             f32 asp = (f32)a.width / (f32)a.height;
-            const i32 ox[4] = { 170, 120, 220, -170 };
-            const i32 oy[4] = { 55, 20, 90, -40 };
-            for (int a2 = 0; a2 < 4 && !wingPick; a2++)
-                for (int b2 = 0; b2 < 4 && !wingPick; b2++) {
-                    Ray rw;
-                    cam_ray(&cam, asp, a.width / 2 + ox[a2], a.height / 2 + oy[b2], a.width, a.height, &rw);
-                    if (painter_pick(&pn, rw, &hW)) { wingPick = true; box = ox[a2]; boy = oy[b2]; }
+            const i32 offs[7] = { 0, 60, -60, 130, -130, 200, -200 };
+            for (int a2 = 0; a2 < 7 && !wingPick; a2++)
+                for (int b2 = 0; b2 < 7 && !wingPick; b2++) {
+                    i32 sx = a.width / 2 + offs[a2], sy = a.height / 2 + offs[b2] / 2;
+                    if (sx < 0 || sy < 0 || sx >= (i32)a.width || sy >= (i32)a.height) continue;
+                    Ray rw; Hit hc;
+                    cam_ray(&cam, asp, sx, sy, a.width, a.height, &rw);
+                    if (painter_pick(&pn, rw, &hc) && hc.target == h.target) {
+                        hW = hc; wingPick = true; box = offs[a2]; boy = offs[b2] / 2;
+                    }
                 }
             if (!wingPick || !painter_stroke_begin(&pn, hW)) fails++;
             for (int i = 0; i < 12; i++) {
@@ -1092,7 +1172,7 @@ int main(int argc, char** argv) {
             painter_stroke_end(&pn);
             u64 dnz = 0;
             if (tex_readback_rgba8(&gfx, &tp.layer[tp.activeLayer], da)) {
-                for (size_t i = 0; i < (size_t)res * res; i++) if (da[i * 4 + 3]) dnz++;
+                for (size_t i = 0; i < (size_t)res * resH; i++) if (da[i * 4 + 3]) dnz++;
                 ts_log(dnz > 500 ? TS_LOG_INFO : TS_LOG_ERROR,
                        "decal-brush stroke wrote %llu decal texel(s)", (unsigned long long)dnz);
                 if (dnz <= 500) fails++;
@@ -1111,8 +1191,8 @@ int main(int argc, char** argv) {
                     const u8* p = shot + ((size_t)(off2.h / 2 + boy) * off2.w + off2.w / 2 + box) * 4;
                     bool whiteSeen = p[0] > 110 && p[1] > 110 && p[2] > 100;
                     ts_log(whiteSeen ? TS_LOG_INFO : TS_LOG_ERROR,
-                           "decal stamp visible at the brushed pixel: rgb(%u,%u,%u)%s",
-                           p[0], p[1], p[2],
+                           "decal stamp visible at the brushed pixel: rgb(%u,%u,%u) at +%d,%d%s",
+                           p[0], p[1], p[2], box, boy,
                            whiteSeen ? "" : " -- decal layer never reaches the screen");
                     if (!whiteSeen) fails++;
                 }
@@ -1122,7 +1202,7 @@ int main(int argc, char** argv) {
             painter_undo(&pn);
             u64 ddiff = 0;
             if (tex_readback_rgba8(&gfx, &tp.layer[tp.activeLayer], da)) {
-                for (size_t i = 0; i < (size_t)res * res; i++)
+                for (size_t i = 0; i < (size_t)res * resH; i++)
                     if (memcmp(db + i * 4, da + i * 4, 4)) ddiff++;
                 ts_log(ddiff == 0 ? TS_LOG_INFO : TS_LOG_ERROR,
                        "decal undo: %s (%llu texel(s) still differ)",
@@ -1142,15 +1222,16 @@ int main(int argc, char** argv) {
                 else {
                     pn.brush.decalShape = -1; pn.brush.decalSlot = slot;
                     if (!painter_stroke_begin(&pn, h)) fails++;
+                    painter_stroke_move(&pn, cam.viewProj, h);   // first dab, as on button-down
                     for (int i = 0; i < 6; i++) {
                         Hit h2;
-                        cam_ray(&cam, 1.0f, a.width / 2 + i * 4, a.height / 2, a.width, a.height, &r);
+                        cam_ray(&cam, 1.0f, ax + i * 4, ay, a.width, a.height, &r);
                         if (painter_pick(&pn, r, &h2)) painter_stroke_move(&pn, cam.viewProj, h2);
                     }
                     painter_stroke_end(&pn);
                     u64 mag = 0;
                     if (tex_readback_rgba8(&gfx, &tp.layer[tp.activeLayer], da))
-                        for (size_t i = 0; i < (size_t)res * res; i++)
+                        for (size_t i = 0; i < (size_t)res * resH; i++)
                             if (da[i * 4 + 3] && da[i * 4] > 180 && da[i * 4 + 2] > 180 && da[i * 4 + 1] < 120) mag++;
                     ts_log(mag > 100 ? TS_LOG_INFO : TS_LOG_ERROR,
                            "custom tip stamped %llu magenta texel(s)", (unsigned long long)mag);
@@ -1172,7 +1253,7 @@ int main(int argc, char** argv) {
                     painter_stroke_end(&pn);
                 }
                 if (painter_readback(&pn, tp.target, da)) {
-                    for (size_t i = 0; i < (size_t)res * res; i++)
+                    for (size_t i = 0; i < (size_t)res * resH; i++)
                         if (memcmp(rb + i * 4, da + i * 4, 4)) wht++;
                     ts_log(wht > 50 ? TS_LOG_INFO : TS_LOG_ERROR,
                            "K=2 decal readback (downsampled to atlas) changed %llu texel(s)",
@@ -1224,7 +1305,7 @@ int main(int argc, char** argv) {
         // paintSrv, camera reframe -- which is what could break. A second sample GLB is
         // not needed for that, and one does not exist in samples/.
         {
-            bool swapped = swap_model(&gfx, &mesh, &view, &pn, &cam, &st, a, "samples/V-12D.glb",
+            bool swapped = swap_model(&gfx, &mesh, &view, &pn, &cam, &st, a, "samples/122_三_机.glb",
                                       (f32)a.width / (f32)a.height);
             ts_log(swapped ? TS_LOG_INFO : TS_LOG_ERROR, "swap_model: %s", swapped ? "ok" : "FAILED");
             if (!swapped) fails++;
@@ -1241,7 +1322,7 @@ int main(int argc, char** argv) {
                 for (u32 i = 0; i < pn.tpCount; i++) if (pn.tp[i].target == (u32)h2.target) { tp2 = &pn.tp[i]; break; }
                 if (!tp2) { ts_log(TS_LOG_ERROR, "after swap: picked target has no TargetPaint"); fails++; }
                 else {
-                    size_t bytes2 = (size_t)tp2->w * tp2->w * 4;
+                    size_t bytes2 = (size_t)tp2->w * tp2->h * 4;
                     u8* pb = (u8*)malloc(bytes2); u8* pa = (u8*)malloc(bytes2);
                     painter_readback(&pn, tp2->target, pb);
                     pn.brush.radius = 0.6f; pn.brush.hardness = 0.9f; pn.brush.opacity = 1.0f;
@@ -1337,7 +1418,7 @@ int main(int argc, char** argv) {
         {
             TsTemplate t3; ZeroMemory(&t3, sizeof(t3));
             const char* cjkNames[3] = { "车身_迷彩", "body_涂装", "body_迷彩" };
-            wt_template_synthesize(&t3, "V-12D_中文", cjkNames, 3);
+            wt_template_synthesize(&t3, "122_三_机_中文", cjkNames, 3);
             auto legal = [](const char* s) {
                 for (const unsigned char* p = (const unsigned char*)s; *p; p++) {
                     char c = (char)*p;
@@ -1393,7 +1474,7 @@ int main(int argc, char** argv) {
         // importer; the two files are byte-different encodings of one gamemodel3d export.
         {
             MeshDB mo;
-            if (!mesh_load_any(&mo, "samples/V-12D.obj")) { ts_log(TS_LOG_ERROR, "obj load failed"); fails++; }
+            if (!mesh_load_any(&mo, "samples/122_三_机.obj")) { ts_log(TS_LOG_ERROR, "obj load failed"); fails++; }
             else {
                 bool same = mo.targetCount == mesh.targetCount && mo.triTotal == mesh.triTotal
                          && mo.flatTris == mesh.flatTris && mo.triAuthored == mesh.triAuthored;
@@ -1413,7 +1494,7 @@ int main(int argc, char** argv) {
             // STL must be refused with a reason -- no UVs means no paint target, and a
             // half-loaded "model" would export skins the game cannot use.
             MeshDB ms;
-            bool stlOk = mesh_load_any(&ms, "samples/V-12D.stl");
+            bool stlOk = mesh_load_any(&ms, "samples/122_三_机.stl");
             // The ERROR line above is the refusal's own message, expected here; the
             // assertion is on the outcome.
             ts_log(!stlOk ? TS_LOG_INFO : TS_LOG_ERROR, "stl refusal: %s",
@@ -1424,7 +1505,7 @@ int main(int argc, char** argv) {
             // refused with a NAMED reason (the user's "the app did not refresh" report
             // was exactly this, invisible because a run.bat window has no console).
             MeshDB mz;
-            bool zipOk = mesh_load_any(&mz, "samples/V-12D.zip");
+            bool zipOk = mesh_load_any(&mz, "samples/122_三_机.zip");
             ts_log(!zipOk ? TS_LOG_INFO : TS_LOG_ERROR, "zip refusal: %s",
                    zipOk ? "WRONGLY ACCEPTED" : "rejected (un-extracted ZIP detected)");
             if (zipOk) { mesh_free(&mz); fails++; }

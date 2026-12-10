@@ -91,7 +91,7 @@ Command-line export example:
 
 ```
 usage: thunderskin.exe [options]
-  --load <file>           model to open: .glb/.gltf/.obj (default samples/V-12D.glb)
+  --load <file>           model to open: .glb/.gltf/.obj (default samples/122_三_机.glb)
   --headless              no window
   --frames <n>            frames to render headless (default 1)
   --screenshot <f.png>    write the last frame as PNG
@@ -147,7 +147,7 @@ src/tex/      BC1/BC3 encode+decode, DDS/TGA/PNG writers
 src/wt/       UserSkins .blk parse/emit, official-rule validator
 tests/        spike1-4, probe_winding, probe_cull
 vendor/       single-header third-party libs (pinned by SHA-256, see VENDOR.md)
-samples/      V-12D sample model (glb/obj/stl/zip) + textures
+samples/      122_三_机 sample model (glb/obj/mtl/zip + textures; the .stl is a refuse-to-load fixture)
 docs/         M0-results.md: all measured findings (environment, every bug's evidence & fix)
 build/        binaries and test outputs (safe to delete and rebuild)
 out/          evidence screenshots and selftest export folders (safe to delete)
@@ -158,10 +158,11 @@ out/          evidence screenshots and selftest export folders (safe to delete)
 - **D3D11, not OpenGL**: the dev machine has no hardware OpenGL (every GL context falls back
   to the 1.1 software renderer), so raylib/glfw/SDL-GL are banned. HLSL is compiled at runtime
   via `d3dcompiler_47.dll` — no shader toolchain needed.
-- **Paint targets are grouped by texture, not by mesh part**: V-12D's 79 primitives / 61 nodes
-  collapse into **5 paint targets** (one image = one atlas = one layer stack).
-- **Shared UVs are a property of the atlas, not a bug**: on V-12D, 99.94% of one 512² atlas is
-  double-mapped by two parts. The ownership pass decides *who wins* a texel; nothing can make
+- **Paint targets are grouped by texture, not by mesh part**: 122_三_机's 91 primitives / 256 nodes
+  collapse into **14 paint targets** (one image = one atlas = one layer stack).
+- **Shared UVs are a property of the atlas, not a bug**: on 122_三_机, 100% of the rocket-launcher
+  and track atlases (targets 12/13) is double-mapped by two or more parts, and 22% of the 2048² body
+  atlas is too. The ownership pass decides *who wins* a texel; nothing can make
   two surfaces sampling the same texel show different colours. The UI says so explicitly.
 - **Byte-exact pipeline**: paint targets are `R8G8B8A8_UNORM` (the `_SRGB` variant introduced
   up to 73 levels of silent colour error in measurements); row convention v=0 = row 0, never

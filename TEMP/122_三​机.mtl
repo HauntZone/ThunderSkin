@@ -1,0 +1,166 @@
+newmtl cb488297-3967-4897-8cd7-0b497ff7b6d0
+Kd 1.000 1.000 1.000
+Ks 0.502 0.502 0.502
+Ns 30
+Ke 0.000 0.000 0.000
+map_Kd textures/object_122tm_body_c_ussr_camo_green.jpg
+map_Ks textures/object_122tm_body_n_s.jpg
+map_normal textures/object_122tm_body_n.jpg
+map_ao textures/object_122tm_body_ao.jpg
+
+newmtl 213fffdb-c3f1-4cf6-8070-d18be11fce72
+Kd 1.000 1.000 1.000
+Ks 0.502 0.502 0.502
+Ns 30
+Ke 0.000 0.000 0.000
+map_Kd textures/net_b_c.jpg
+map_Ks textures/net_b_n_s.jpg
+map_normal textures/net_b_n.jpg
+map_ao textures/net_b_ao.jpg
+map_d textures/net_b_c_a.png
+
+newmtl 7ffa2d29-7663-4b4f-b4d4-5de6693a38da
+Kd 1.000 1.000 1.000
+Ks 0.502 0.502 0.502
+Ns 30
+Ke 0.000 0.000 0.000
+map_Kd textures/object_122tm_turret_c_ussr_camo_green.jpg
+map_Ks textures/object_122tm_turret_n_s.jpg
+map_normal textures/object_122tm_turret_n.jpg
+map_ao textures/object_122tm_turret_ao.jpg
+
+newmtl 2389beb4-dba9-432d-9117-ac02e859e8e2
+Kd 0.000 0.000 0.000
+Ks 1.000 1.000 1.000
+Ns 255
+Ke 0.000 0.000 0.000
+d 0.1
+map_Kd textures/optic_glass_c.jpg
+map_Ks textures/optic_glass_n_s.jpg
+map_normal textures/optic_glass_n.jpg
+map_d textures/optic_glass_c_a.png
+
+newmtl 9206d6b4-d52f-437d-9817-bb9311f88733
+Kd 1.000 1.000 1.000
+Ks 0.502 0.502 0.502
+Ns 30
+Ke 0.000 0.000 0.000
+map_Kd textures/object_122tm_turret_c_ussr_camo_green.jpg
+map_Ks textures/object_122tm_turret_n_s.jpg
+map_normal textures/object_122tm_turret_n.jpg
+map_ao textures/object_122tm_turret_ao.jpg
+
+newmtl 8b0eb821-c4fd-43d2-b19a-aa4eb215e39e
+Kd 1.000 1.000 1.000
+Ks 0.502 0.502 0.502
+Ns 30
+Ke 0.000 0.000 0.000
+map_Kd textures/object_122tm_gun_c_ussr_camo_green.jpg
+map_Ks textures/object_122tm_gun_n_s.jpg
+map_normal textures/object_122tm_gun_n.jpg
+map_ao textures/object_122tm_gun_ao.jpg
+
+newmtl 0137e028-c4df-4ef3-a1a5-004ad38380ff
+Kd 1.000 1.000 1.000
+Ks 0.502 0.502 0.502
+Ns 30
+Ke 0.000 0.000 0.000
+map_Kd textures/object_122tm_rocket_mount_c_ussr_camo_green.jpg
+map_Ks textures/object_122tm_rocket_mount_n_s.jpg
+map_normal textures/object_122tm_rocket_mount_n.jpg
+map_ao textures/object_122tm_rocket_mount_ao.jpg
+
+newmtl d1a00696-cc66-406d-b3ac-4e2c7abe1598
+Kd 1.000 1.000 1.000
+Ks 0.502 0.502 0.502
+Ns 30
+Ke 0.000 0.000 0.000
+map_Kd textures/headlight_glass_c.jpg
+map_Ks textures/headlight_glass_n_s.jpg
+map_normal textures/headlight_glass_n_n.jpg
+map_ao textures/headlight_glass_n_ao.jpg
+
+newmtl a972470f-d5d1-4b39-93c7-4f5971218224
+Kd 0.000 0.000 0.000
+Ks 1.000 1.000 1.000
+Ns 255
+Ke 0.000 0.000 0.000
+d 0.1
+map_Kd textures/headlight_glass_c.jpg
+map_Ks textures/headlight_glass_n_s.jpg
+map_normal textures/headlight_glass_n.jpg
+map_d textures/headlight_glass_c_a.png
+
+newmtl 763c6b31-44e3-45b6-9b69-afcc847c397a
+Kd 1.000 1.000 1.000
+Ks 0.502 0.502 0.502
+Ns 30
+Ke 0.000 0.000 0.000
+map_Kd textures/smooth_barrel_a_c_smooth_barrel_a_c.jpg
+map_Ks textures/smooth_barrel_a_n_s.jpg
+map_normal textures/smooth_barrel_a_n_n.jpg
+map_ao textures/smooth_barrel_a_n_ao.jpg
+
+newmtl d4d32fff-dd4f-4e97-860c-6f7f5911bbf6
+Kd 1.000 1.000 1.000
+Ks 0.502 0.502 0.502
+Ns 30
+Ke 0.000 0.000 0.000
+map_Kd textures/mg_sgmt_c.jpg
+map_Ks textures/mg_sgmt_n_s.jpg
+map_normal textures/mg_sgmt_n_n.jpg
+map_ao textures/mg_sgmt_n_ao.jpg
+
+newmtl 11b7cdf8-0119-486c-8eda-94fac0e3000d
+Kd 1.000 1.000 1.000
+Ks 0.502 0.502 0.502
+Ns 30
+Ke 0.000 0.000 0.000
+map_Kd textures/mg_dshkm_mount_object_122tm_c_ussr_camo_green.jpg
+map_Ks textures/mg_dshkm_mount_object_122tm_n_s.jpg
+map_normal textures/mg_dshkm_mount_object_122tm_n.jpg
+map_ao textures/mg_dshkm_mount_object_122tm_ao.jpg
+
+newmtl 1e43002d-954c-4375-9a59-c1b840f046e8
+Kd 1.000 1.000 1.000
+Ks 0.502 0.502 0.502
+Ns 30
+Ke 0.000 0.000 0.000
+map_Kd textures/mg_dshkm_ammo_c.jpg
+map_Ks textures/mg_dshkm_ammo_n_s.jpg
+map_normal textures/mg_dshkm_ammo_n.jpg
+map_ao textures/mg_dshkm_ammo_ao.jpg
+map_d textures/mg_dshkm_ammo_c_a.png
+
+newmtl 24e0aadd-8f31-4d29-ad5b-095f956cd66d
+Kd 1.000 1.000 1.000
+Ks 0.502 0.502 0.502
+Ns 30
+Ke 0.000 0.000 0.000
+map_Kd textures/mg_dshkm_c.jpg
+map_Ks textures/mg_dshkm_n_s.jpg
+map_normal textures/mg_dshkm_n.jpg
+map_ao textures/mg_dshkm_ao.jpg
+map_d textures/mg_dshkm_c_a.png
+
+newmtl 8604f153-c797-4bb8-8946-68a1d0b3bec4
+Kd 1.000 1.000 1.000
+Ks 0.502 0.502 0.502
+Ns 30
+Ke 0.000 0.000 0.000
+map_Kd textures/hj8_rocket_c.jpg
+map_Ks textures/hj8_rocket_n_s.jpg
+map_normal textures/hj8_rocket_n_n.jpg
+map_ao textures/hj8_rocket_n_ao.jpg
+
+newmtl 65967ebb-5f10-4e8e-873d-d5fd6499743f
+Kd 1.000 1.000 1.000
+Ks 0.502 0.502 0.502
+Ns 30
+Ke 0.000 0.000 0.000
+map_Kd textures/ussr_t_62_track_c.jpg
+map_Ks textures/ussr_t_62_track_n_s.jpg
+map_normal textures/ussr_t_62_track_n.jpg
+map_ao textures/ussr_t_62_track_ao.jpg
+map_d textures/ussr_t_62_track_c_a.png
+

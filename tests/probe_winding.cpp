@@ -17,7 +17,7 @@
 //                                 picking still hits the near face -> a stroke paints
 //                                 the (invisible) outside and the mark "appears inside".
 //
-// Usage: build/probe_winding.exe [model]   (default samples/V-12D.glb)
+// Usage: build/probe_winding.exe [model]   (default samples/122_三_机.glb)
 
 #include "../src/core/ts_core.h"
 #include "../src/core/ts_m4.h"
@@ -53,7 +53,7 @@ struct PrimProbe {
 };
 
 int main(int argc, char** argv) {
-    const char* path = argc > 1 ? argv[1] : "samples/V-12D.glb";
+    const char* path = argc > 1 ? argv[1] : "samples/122_三_机.glb";
     printf("probe_winding: %s\n", path);
     MeshDB m;
     if (!mesh_load_any(&m, path)) { printf("load FAILED\n"); return 1; }

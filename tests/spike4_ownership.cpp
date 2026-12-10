@@ -98,7 +98,7 @@ static const D3D11_INPUT_ELEMENT_DESC LAYOUT[] = {
 };
 
 int main(int argc, char** argv) {
-    const char* path = (argc > 1) ? argv[1] : "samples/V-12D.glb";
+    const char* path = (argc > 1) ? argv[1] : "samples/122_三_机.glb";
 
     Gfx gfx;
     if (!gfx_create(&gfx, false)) return 2;
