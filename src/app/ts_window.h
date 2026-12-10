@@ -1,6 +1,7 @@
 // Win32 window + input, no framework. Deliberately tiny: the app's only UI is a
 // nuklear panel over a D3D11 viewport, so what we need is a window, mouse state for
-// orbiting/painting, keyboard text (including CJK typed through an IME), and a few keys.
+// orbiting/panning/painting, keyboard text (including CJK typed through an IME), and
+// a few keys.
 #ifndef TS_WINDOW_H
 #define TS_WINDOW_H
 
@@ -35,6 +36,7 @@ struct WinState {
     i32  dx, dy;           // delta since last frame
     i32  wheel;            // accumulated notches
     bool keyC, keyV, keyZ, keyY;   // edge-triggered flags consumed by the app
+    bool keyF;             // F = reframe the camera (the way back from a pan)
 
     // ---- text input -------------------------------------------------------
     // Codepoints the user committed, from WM_CHAR (which is also how Windows

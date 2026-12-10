@@ -12,6 +12,29 @@ void cam_init(Camera* c, const MeshDB* m) {
     f32 ext = (f32)fmax(ex, fmax(ey, ez));
     c->dist = ext * 2.0f;
     c->yaw = 0.7f; c->pitch = 0.42f; c->fov = 0.8f;
+    c->home = c->target;
+    c->homeDist = c->dist;
+    c->homeYaw = c->yaw;
+    c->homePitch = c->pitch;
+}
+
+// The pan limit is the visible half-extent of the framing plane, not a fixed world
+// distance: the vehicle's centre can be dragged to the edge of the frame but never out of
+// it, so a pan can always be found again (and the offset stays inside the depth range
+// cam_update measures from dist, which is the silent-failure this prevents -- a far plane
+// 8*dist away cannot clip what is only 1.09*dist from the eye). Zooming in shrinks the
+// range, which is what close-up work wants anyway. Called from cam_pan AND cam_orbit: an
+// orbit rotates the saved offset back into the view plane, and a zoom-in can leave a
+// previously legal pan outside the new visible extent.
+static void cam_clamp_pan(Camera* c) {
+    Vec3 off = v3sub(c->target, c->home);
+    f32 len = v3len(off);
+    f32 maxOff = c->dist * tanf(c->fov * 0.5f);
+    if (maxOff < 1e-6f) maxOff = 1e-6f;
+    if (len > maxOff) {
+        f32 k = maxOff / len;
+        c->target = v3(c->home.x + off.x * k, c->home.y + off.y * k, c->home.z + off.z * k);
+    }
 }
 
 void cam_orbit(Camera* c, i32 dx, i32 dy, i32 wheel) {
@@ -27,6 +50,54 @@ void cam_orbit(Camera* c, i32 dx, i32 dy, i32 wheel) {
         if (c->dist < 0.05f) c->dist = 0.05f;
         if (c->dist > 2000.0f) c->dist = 2000.0f;
     }
+    cam_clamp_pan(c);
+}
+
+// The camera's own screen axes, derived from yaw/pitch alone. cam_update, cam_pan and
+// cam_ray all need them; computing them from c->eye instead would break the first two
+// for any camera that has not been through cam_update yet (cam_init zeroes eye, so the
+// basis would come out of a zero-length vector and a scripted --pan-x screenshot would
+// silently move nothing -- the same false-0 family as the paint passes).
+static void cam_basis(const Camera* c, Vec3* right, Vec3* up) {
+    Vec3 z = v3(cosf(c->pitch) * sinf(c->yaw), sinf(c->pitch), cosf(c->pitch) * cosf(c->yaw)); // target -> eye
+    Vec3 x = v3cross(v3(0, 1, 0), z);
+    f32 xl = v3len(x);
+    if (xl < 1e-6f) { x = v3(1, 0, 0); xl = 1.0f; }   // looking straight down/up: any right works
+    x.x /= xl; x.y /= xl; x.z /= xl;
+    Vec3 y = v3cross(z, x);                          // already unit-length (z _|_ x)
+    *right = x; *up = y;
+}
+
+// World units covered by one screen pixel, measured in the plane through the orbit
+// centre. This is what makes a pan track the finger instead of sliding at a guess: it is
+// the exact inverse of the projection cam_update builds, so a drag of N px moves the
+// surface under the cursor by N px. (Selftest lock "cam pan".)
+static f32 cam_units_per_pixel(const Camera* c, u32 vpH) {
+    if (vpH == 0) vpH = 1;
+    return 2.0f * tanf(c->fov * 0.5f) * c->dist / (f32)vpH;
+}
+
+void cam_pan(Camera* c, i32 dx, i32 dy, u32 vpW, u32 vpH) {
+    (void)vpW;   // one units_per_pixel covers both axes: projection scales x by 1/aspect
+                 // while the viewport scales it back by aspect, so the factors cancel.
+    if (!dx && !dy) return;
+    Vec3 x, y;
+    cam_basis(c, &x, &y);
+    f32 upp = cam_units_per_pixel(c, vpH);
+    // Dragging right moves the MODEL right, i.e. the camera left; dragging down moves the
+    // model down, i.e. the camera up. That is the grab-the-surface convention every DCC
+    // uses and the only one that does not need a thought.
+    c->target.x += -x.x * ((f32)dx * upp) + y.x * ((f32)dy * upp);
+    c->target.y += -x.y * ((f32)dx * upp) + y.y * ((f32)dy * upp);
+    c->target.z += -x.z * ((f32)dx * upp) + y.z * ((f32)dy * upp);
+    cam_clamp_pan(c);
+}
+
+void cam_reset(Camera* c) {
+    c->target = c->home;
+    c->dist = c->homeDist;
+    c->yaw = c->homeYaw;
+    c->pitch = c->homePitch;
 }
 
 void cam_update(Camera* c, f32 aspect) {
@@ -40,20 +111,24 @@ void cam_update(Camera* c, f32 aspect) {
                 c->target.y + c->dist * sinf(c->pitch),
                 c->target.z + c->dist * cosf(c->pitch) * cosf(c->yaw));
     c->view = m4lookAt(c->eye, c->target, v3(0, 1, 0));
+    // Depth range follows the ORBIT RADIUS, not the pan: m4perspective's zn/zf are
+    // distances along the view axis, and cam_clamp_pan holds the offset below
+    // dist*tan(fov/2), so the vehicle stays within ~1.1*dist of the eye however far the
+    // user drags.
     c->proj = m4perspective(c->fov, aspect, c->dist * 0.01f, c->dist * 8.0f);
     c->viewProj = m4mul(c->view, c->proj);
 }
 
 void cam_ray(const Camera* c, f32 aspect, i32 px, i32 py, u32 w, u32 h, Ray* out) {
-    // Rebuild the view basis (same math as cam_update) so the ray matches what is drawn.
+    // Same basis as cam_update (see cam_basis), so the ray matches what is drawn after a
+    // pan as well as after an orbit: the origin is the eye, which cam_update moved with
+    // the target.
+    Vec3 x, y;
+    cam_basis(c, &x, &y);
     Vec3 z = v3sub(c->eye, c->target);
-    f32 zl = v3len(z); if (zl < 1e-6f) zl = 1.0f;
-    z.x /= zl; z.y /= zl; z.z /= zl;
-    Vec3 up = v3(0, 1, 0);
-    Vec3 x = v3cross(up, z);
-    f32 xl = v3len(x); if (xl < 1e-6f) { x = v3(1, 0, 0); xl = 1.0f; }
-    x.x /= xl; x.y /= xl; x.z /= xl;
-    Vec3 y = v3cross(z, x);
+    f32 zl = v3len(z);
+    if (zl < 1e-6f) z = v3(cosf(c->pitch) * sinf(c->yaw), sinf(c->pitch), cosf(c->pitch) * cosf(c->yaw));
+    else { z.x /= zl; z.y /= zl; z.z /= zl; }
 
     f32 ndx = 2.0f * ((f32)px + 0.5f) / (f32)w - 1.0f;
     f32 ndy = 1.0f - 2.0f * ((f32)py + 0.5f) / (f32)h;      // row 0 is the top of the window

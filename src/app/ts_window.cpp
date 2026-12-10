@@ -153,6 +153,7 @@ static LRESULT CALLBACK WndProc(HWND hwnd, UINT msg, WPARAM wp, LPARAM lp) {
                 case 'V': g_win->keyV = true; if (c) key_edge(g_win, TS_KEY_PASTE); break;
                 case 'Z': g_win->keyZ = true; if (c) key_edge(g_win, TS_KEY_UNDO); break;
                 case 'Y': g_win->keyY = true; if (c) key_edge(g_win, TS_KEY_REDO); break;
+                case 'F': g_win->keyF = true; break;   // reframe; no Ctrl+F binding exists
                 case 'A': if (c) key_edge(g_win, TS_KEY_SELECT_ALL); break;
                 case 'X': if (c) key_edge(g_win, TS_KEY_CUT); break;
                 case VK_BACK:   key_edge(g_win, TS_KEY_BACKSPACE); break;
@@ -250,7 +251,7 @@ void win_end_frame(WinState* w) {
     w->dx = w->dy = 0;
     w->wheel = 0;
     w->resized = false;
-    w->keyC = w->keyV = w->keyZ = w->keyY = false;
+    w->keyC = w->keyV = w->keyZ = w->keyY = w->keyF = false;
     w->escEdge = false;
     for (int i = 0; i < TS_KEY_COUNT; i++) w->keyEdge[i] = false;
     // The codepoint queue is NOT cleared here: nuklear accepts at most NK_INPUT_MAX

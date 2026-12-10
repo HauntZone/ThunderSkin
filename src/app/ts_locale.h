@@ -74,6 +74,9 @@ enum { TS_LANG_EN = 0, TS_LANG_ZH = 1, TS_LANG_COUNT };
     X(RENAMED,          "renamed for the game:",                "已按游戏规则改名：")                 \
     X(HINT_MOUSE,       "LEFT drag paints / RIGHT drag orbits / wheel zoom",                          \
                         "左键拖动绘制 / 右键拖动旋转 / 滚轮缩放")                                       \
+    X(HINT_PAN,         "MMB or Shift+RIGHT pans / F resets view",                                    \
+                        "中键或 Shift+右键平移 / F 重置视角")                                            \
+    X(VIEW_RESET,       "reset view (F)",                       "重置视角（F）")                        \
     X(HINT_KEYS,        "Ctrl+Z undo / ESC quit",               "Ctrl+Z 撤销 / ESC 退出")              \
     X(LANG_SWITCH,      "switch to Chinese",                    "切换为 English")                      \
     X(NO_CJK_FONT,      "no CJK font found -- Chinese UI unavailable",                                 \

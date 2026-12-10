@@ -56,9 +56,13 @@ static void usage() {
         "  --ui-scroll <px>        force the sidebar scroll offset (screenshot aid)\n"
         "  --brush-mode <0|1|2>    initial brush mode: colour / mask / decal stamp; the\n"
         "                          decal tip UI only shows in mode 2 (screenshot aid)\n"
-        "  --dist <u> --yaw <r> --pitch <r> --no-vsync --no-ui\n"
+        "  --dist <u> --yaw <r> --pitch <r> --pan-x <px> --pan-y <px>\n"
+        "                          camera framing; the pan is in screen pixels and is\n"
+        "                          applied before the first cam_update (screenshot aid)\n"
+        "  --no-vsync --no-ui\n"
         "\n"
-        "in window: LEFT drag paints, RIGHT drag orbits, wheel zooms, Ctrl+Z undo, ESC quit\n"
+        "in window: LEFT drag paints, RIGHT drag orbits, MMB or Shift+RMB drag pans the\n"
+        "view, wheel zooms, F reframes, Ctrl+Z undo, ESC quit\n"
         "the sidebar owns the cursor: over it the wheel scrolls the panel and does not zoom,\n"
         "and dragging a slider never paints on the model\n"
         "text fields: click to focus, type or use an IME (Chinese input works through the\n"
@@ -90,6 +94,8 @@ struct Args {
     f32 projScale = 1.0f;
     f32 yaw = 0, pitch = 0;
     bool haveYaw = false, havePitch = false;
+    i32 panX = 0, panY = 0;   // initial pan in screen pixels (screenshot aid: proves a
+                              // panned camera still picks/fills where the eye sees)
 };
 
 // The CRT hands main() argv in the system ANSI code page. On a GBK Windows a Chinese
@@ -145,6 +151,8 @@ static bool parse_args(int argc, char** argv, Args* a) {    for (int i = 1; i < 
         else if (!strcmp(s, "--proj-scale")) { a->projScale = (f32)atof(need(s)); }
         else if (!strcmp(s, "--yaw")) { a->yaw = (f32)atof(need(s)); a->haveYaw = true; }
         else if (!strcmp(s, "--pitch")) { a->pitch = (f32)atof(need(s)); a->havePitch = true; }
+        else if (!strcmp(s, "--pan-x")) { a->panX = atoi(need(s)); }
+        else if (!strcmp(s, "--pan-y")) { a->panY = atoi(need(s)); }
         else if (!strcmp(s, "--headless")) { a->headless = true; }
         else if (!strcmp(s, "--no-ui")) { a->noUI = true; }
         else if (!strcmp(s, "--no-vsync")) { a->vsync = false; }
@@ -247,6 +255,8 @@ struct AppState {
     bool textFocus = false;    // a text field owns the keyboard this frame
     bool textDefocus = false;  // ESC was pressed while typing: drop focus after nk_begin
     bool langPending = false;  // the language button was pressed; applied after nk_end
+    bool resetView = false;    // the "reset view" button: the frame loop owns the Camera,
+                               // build_ui only records the request (as with pendingModel)
 };
 
 // Runs the export: read every composited target, write it in the chosen format under
@@ -348,6 +358,25 @@ static int run_export(Painter* pn, TsTemplate* tmpl, AppState* st, const char* f
 
 // ---------------------------------------------------------------------------
 
+// Camera framing overrides from the command line, applied after every cam_init (startup
+// and swap_model alike) so a scripted --yaw/--pan-x view survives a model switch instead
+// of silently snapping back to the default framing on the next frame.
+// cam_pan runs BEFORE cam_update on purpose: its basis comes from yaw/pitch, so panning a
+// camera that has never been through cam_update works. That order is not optional in the
+// other direction -- cam_init zeroes eye/view/viewProj and only cam_update fills them. A
+// zero viewProj still PICKS fine (cam_ray rebuilds its basis from the scalars) but every
+// stamp then rasterizes with a garbage depth remap and writes nothing -- "stroke changed
+// 0 texels" with a healthy-looking pick. Measured in the selftest.
+static void apply_cam_args(Camera* cam, const Args& a, u32 vpW, u32 vpH) {
+    if (a.dist > 0) cam->dist = a.dist;
+    if (a.haveYaw) cam->yaw = a.yaw;
+    if (a.havePitch) cam->pitch = a.pitch;
+    if (a.panX || a.panY) cam_pan(cam, a.panX, a.panY, vpW, vpH);
+    cam_update(cam, vpH ? (f32)vpW / (f32)vpH : 1.0f);
+}
+
+// ---------------------------------------------------------------------------
+
 // Runtime model switch. The new file is parsed into a SEPARATE MeshDB first, so a bad
 // path or a non-GLB file cannot destroy the working model: teardown of the old chain
 // (painter -> view -> mesh) only starts after the parse succeeds. Rebuilding the view
@@ -358,7 +387,7 @@ static int run_export(Painter* pn, TsTemplate* tmpl, AppState* st, const char* f
 // view.tv[i].paintSrv to the painter's composite SRVs -- without that last step
 // painting is invisible in the viewport (the bug the startup comment documents).
 static bool swap_model(Gfx* gfx, MeshDB* mesh, View* view, Painter* pn, Camera* cam,
-                       AppState* st, const Args& a, const char* path, f32 aspect) {
+                       AppState* st, const Args& a, const char* path, u32 vpW, u32 vpH) {
     MeshDB nm;
     if (!mesh_load_any(&nm, path)) { ts_log(TS_LOG_ERROR, "model load failed: %s", path); return false; }
 
@@ -376,15 +405,10 @@ static bool swap_model(Gfx* gfx, MeshDB* mesh, View* view, Painter* pn, Camera* 
             if (pn->tp[k].target == view->tv[i].target) { view->tv[i].paintSrv = pn->tp[k].composite.srv; break; }
     }
 
-    cam_init(cam, mesh);                       // reframe: the old camera was fitted to the old bbox
-    if (a.dist > 0) cam->dist = a.dist;
-    if (a.haveYaw) cam->yaw = a.yaw;
-    if (a.havePitch) cam->pitch = a.pitch;
-    // cam_update is NOT optional here: cam_init zeroes eye/view/viewProj and only cam_update
-    // fills them. A zero viewProj still PICKS fine (cam_ray rebuilds its basis from the scalar
-    // params) but every stamp then rasterizes with a garbage depth remap and writes nothing --
-    // "stroke changed 0 texels" with a healthy-looking pick. Measured in the selftest.
-    cam_update(cam, aspect);
+    cam_init(cam, mesh);      // reframe: the old camera was fitted to the old bbox
+    // apply_cam_args ends in cam_update, which is NOT optional here -- see its comment.
+    // The viewport is passed so a scripted --pan-x keeps its 1:1 screen scale.
+    apply_cam_args(cam, a, vpW, vpH);
 
     snprintf(st->modelPath, sizeof(st->modelPath), "%s", path);
     st->activeTarget = 0;
@@ -455,13 +479,18 @@ static void build_ui(NkD3D11* n, Painter* pn, TsTemplate* tmpl, AppState* st,
     // Own layout row (nuklear: one widget per row_dynamic call). The swap itself is
     // deferred to the frame loop via st->pendingModel -- never tear down the painter
     // while nuklear still holds references into it, and never mid-stroke.
-    nk_layout_row_dynamic(c, (f32)24 * scale, 1);
+    // Two buttons share this row, so it must declare exactly two columns: a widget past
+    // the column count gets zero width and disappears without an error.
+    nk_layout_row_dynamic(c, (f32)24 * scale, 2);
     if (nk_button_label(c, TS(LOAD_MODEL))) {
         char p[512] = "";
         if (win_pick_file_model(st->hwnd, p, sizeof(p), TS(DLG_MODEL_TITLE),
                                 TS(DLG_MODEL_FILTER), TS(DLG_ALL_FILTER)))
             snprintf(st->pendingModel, sizeof(st->pendingModel), "%s", p);
     }
+    // The way back from a pan (and from any orbit/zoom). Deferred like the model swap:
+    // build_ui never touches the Camera, it only raises the flag the frame loop reads.
+    if (nk_button_label(c, TS(VIEW_RESET))) st->resetView = true;
     // Language switch. Offered in the *other* language's words ("切换为 English" while
     // Chinese is active) so the button is always understandable, and it is applied
     // after nk_end so no widget is ever built with a table that changed underneath it.
@@ -723,8 +752,13 @@ static void build_ui(NkD3D11* n, Painter* pn, TsTemplate* tmpl, AppState* st,
             nk_label(c, st->renames[i], NK_TEXT_LEFT);
         }
     }
+    // One row per label: the panel clips text instead of wrapping it, so a hint that is
+    // too long for the panel width is a hint the user never reads.
     nk_layout_row_dynamic(c, (f32)18 * scale, 1);
     nk_label(c, TS(HINT_MOUSE), NK_TEXT_LEFT);
+    nk_layout_row_dynamic(c, (f32)18 * scale, 1);
+    nk_label(c, TS(HINT_PAN), NK_TEXT_LEFT);
+    nk_layout_row_dynamic(c, (f32)18 * scale, 1);
     nk_label(c, TS(HINT_KEYS), NK_TEXT_LEFT);
     nk_end(c);
 }
@@ -793,10 +827,7 @@ int main(int argc, char** argv) {
 
     Camera cam;
     cam_init(&cam, &mesh);
-    if (a.dist > 0) cam.dist = a.dist;
-    if (a.haveYaw) cam.yaw = a.yaw;
-    if (a.havePitch) cam.pitch = a.pitch;
-    cam_update(&cam, (f32)a.width / (f32)a.height);
+    apply_cam_args(&cam, a, a.width, a.height);
 
     // ------------------------------------------------------------ selftest
     if (a.selftest) {
@@ -1306,7 +1337,7 @@ int main(int argc, char** argv) {
         // not needed for that, and one does not exist in samples/.
         {
             bool swapped = swap_model(&gfx, &mesh, &view, &pn, &cam, &st, a, "samples/122_三_机.glb",
-                                      (f32)a.width / (f32)a.height);
+                                      a.width, a.height);
             ts_log(swapped ? TS_LOG_INFO : TS_LOG_ERROR, "swap_model: %s", swapped ? "ok" : "FAILED");
             if (!swapped) fails++;
 
@@ -1352,7 +1383,7 @@ int main(int argc, char** argv) {
             // A bad path must be REJECTED without destroying the working pipeline:
             // swap_model parses into a separate MeshDB before tearing anything down.
             bool bad = swap_model(&gfx, &mesh, &view, &pn, &cam, &st, a, "samples/does-not-exist.glb",
-                                  (f32)a.width / (f32)a.height);
+                                  a.width, a.height);
             Ray r3; Hit h3;
             cam_ray(&cam, 1.0f, a.width / 2, a.height / 2, a.width, a.height, &r3);
             bool stillOk = !bad && painter_pick(&pn, r3, &h3);
@@ -1511,6 +1542,145 @@ int main(int argc, char** argv) {
             if (zipOk) { mesh_free(&mz); fails++; }
         }
 
+        // ---- pan ---------------------------------------------------------------
+        // Three things have to be true for a pan to be a pan, and none of them fail loudly:
+        // it must slide the camera (not swing it), it must track the cursor 1:1 in pixels
+        // (a wrong units-per-pixel scale feels like grease or like dragging through molasses,
+        // while the image still looks perfectly rendered), and it must stay inside the depth
+        // range cam_update derives from dist. Then one stroke with the panned camera proves
+        // the ownership/depth caches really are keyed on viewProj -- the false-0 family that
+        // bit cam_update (a stale viewProj still picks fine but stamps nothing).
+        {
+            f32 aspect = (f32)a.width / (f32)a.height;
+            Camera saved = cam;
+            Vec3 axis0 = v3sub(saved.target, saved.eye);      // the view direction, pre-pan
+            Vec3 pivot = saved.target;                         // projects to the frame centre
+
+            // Row 0 is the top of the image, matching cam_ray; if this convention ever
+            // drifted from the renderer's, the vertical half of the 1:1 lock below would
+            // report the pan as inverted rather than as correct.
+            auto toPixel = [&](const M4& vp, Vec3 p, f32* ox, f32* oy) -> bool {
+                Vec4 q = m4xform(vp, p.x, p.y, p.z, 1.0f);
+                if (!(q.w > 1e-6f)) return false;
+                *ox = 0.5f * (q.x / q.w + 1.0f) * (f32)a.width;
+                *oy = 0.5f * (1.0f - q.y / q.w) * (f32)a.height;
+                return true;
+            };
+            f32 p0x = 0, p0y = 0, p1x = 0, p1y = 0;
+            bool proj0 = toPixel(cam.viewProj, pivot, &p0x, &p0y);
+            const i32 DX = 140, DY = -95;
+            cam_pan(&cam, DX, DY, a.width, a.height);
+            cam_update(&cam, aspect);
+            bool proj1 = toPixel(cam.viewProj, pivot, &p1x, &p1y);
+            f32 movedX = p1x - p0x, movedY = p1y - p0y;
+            bool centred = proj0 && fabsf(p0x - (f32)a.width * 0.5f) < 1.0f &&
+                                  fabsf(p0y - (f32)a.height * 0.5f) < 1.0f;
+            bool tracks = proj0 && proj1 && centred &&
+                          fabsf(movedX - (f32)DX) < 1.0f && fabsf(movedY - (f32)DY) < 1.0f;
+            ts_log(tracks ? TS_LOG_INFO : TS_LOG_ERROR,
+                   "cam pan: drag %+d,%+d moved the pivot %.2f,%.2f px (centre %.0f,%.0f)",
+                   DX, DY, movedX, movedY, p0x, p0y);
+            if (!tracks) fails++;
+
+            Vec3 axis1 = v3sub(cam.target, cam.eye);
+            f32 al0 = v3len(axis0), al1 = v3len(axis1);
+            f32 cosA = (al0 > 1e-6f && al1 > 1e-6f) ? v3dot(axis0, axis1) / (al0 * al1) : 0.0f;
+            bool slid = fabsf(cosA - 1.0f) < 1e-4f && cam.dist == saved.dist &&
+                        cam.yaw == saved.yaw && cam.pitch == saved.pitch;
+            ts_log(slid ? TS_LOG_INFO : TS_LOG_ERROR,
+                   "cam pan: view axis cos %.6f, dist %.3f -> %.3f (slides, does not orbit)",
+                   cosA, saved.dist, cam.dist);
+            if (!slid) fails++;
+
+            // A runaway drag must stop at the edge of the visible plane, and zooming in
+            // must shrink that limit with it (cam_orbit re-clamps): a pan that stays past
+            // the frame edge would leave the vehicle off screen with no way back except a
+            // reset, and past the depth range it would vanish without an error.
+            cam_pan(&cam, 200000, 200000, a.width, a.height);
+            f32 off = v3len(v3sub(cam.target, cam.home));
+            f32 maxOff = cam.dist * tanf(cam.fov * 0.5f);
+            bool clamped = off <= maxOff * 1.001f + 1e-4f && off > maxOff * 0.99f;
+            ts_log(clamped ? TS_LOG_INFO : TS_LOG_ERROR,
+                   "cam pan clamp: |target-home| %.2f, visible half-extent %.2f", off, maxOff);
+            if (!clamped) fails++;
+
+            f32 offWide = off;
+            cam_orbit(&cam, 0, 0, 6);          // 6 notches in
+            cam_update(&cam, aspect);
+            f32 offZoom = v3len(v3sub(cam.target, cam.home));
+            f32 maxZoom = cam.dist * tanf(cam.fov * 0.5f);
+            bool follows = offZoom < offWide - 1e-4f && offZoom <= maxZoom * 1.001f + 1e-4f;
+            ts_log(follows ? TS_LOG_INFO : TS_LOG_ERROR,
+                   "cam pan clamp after zoom: %.2f -> %.2f (limit %.2f -> %.2f)",
+                   offWide, offZoom, maxOff, maxZoom);
+            if (!follows) fails++;
+
+            // Stroke from a panned camera, anchored on a fresh pick (the old anchor pixels
+            // belong to the unpanned view). Without this, a viewProj-keyed cache that was
+            // never invalidated would keep stamping against the pre-pan depth map and write
+            // silently zero texels.
+            cam_reset(&cam);
+            cam_update(&cam, aspect);
+            cam_pan(&cam, 90, 40, a.width, a.height);
+            cam_update(&cam, aspect);
+            Hit hP; ZeroMemory(&hP, sizeof(hP)); hP.target = -1;
+            i32 cxs = 0, cys = 0;
+            bool got = false;
+            const i32 rr[4] = { 0, 90, 180, 280 };
+            for (int ri = 0; ri < 4 && !got; ri++) {
+                for (int k = 0; k < 16 && !got; k++) {
+                    f32 ang = 6.2831853f * (f32)k / 16.0f + ri * 0.3f;
+                    i32 sx = (i32)a.width / 2 + (i32)(rr[ri] * cosf(ang));
+                    i32 sy = (i32)a.height / 2 + (i32)(rr[ri] * sinf(ang));
+                    if (sx < 0 || sy < 0 || sx >= (i32)a.width || sy >= (i32)a.height) continue;
+                    Ray rx; Hit hx;
+                    cam_ray(&cam, aspect, sx, sy, a.width, a.height, &rx);
+                    if (painter_pick(&pn, rx, &hx) && hx.target == (i32)pn.tp[big].target) {
+                        hP = hx; cxs = sx; cys = sy; got = true;
+                    }
+                }
+            }
+            TargetPaint* tp3 = 0;
+            for (u32 i = 0; i < pn.tpCount; i++) if (pn.tp[i].target == (u32)hP.target) tp3 = &pn.tp[i];
+            if (!got || !tp3) {
+                ts_log(TS_LOG_ERROR, "pan + stroke: nothing to hit on target %u after panning",
+                       pn.tp[big].target);
+                fails++;
+            } else {
+                size_t n3 = (size_t)tp3->w * tp3->h * 4;
+                u8* b3 = (u8*)malloc(n3); u8* a3 = (u8*)malloc(n3);
+                painter_readback(&pn, tp3->target, b3);
+                pn.brush.radius = 0.6f; pn.brush.hardness = 0.9f; pn.brush.opacity = 1.0f;
+                pn.brush.color[0] = 0.9f; pn.brush.color[1] = 0.1f; pn.brush.color[2] = 0.6f;
+                pn.brush.mode = TS_BRUSH_COLOUR;
+                bool sb3 = painter_stroke_begin(&pn, hP);
+                for (int i = 0; i < 12; i++) {
+                    Ray rx; Hit hx;
+                    cam_ray(&cam, aspect, cxs + i * 4, cys, a.width, a.height, &rx);
+                    if (painter_pick(&pn, rx, &hx) && hx.target == hP.target)
+                        painter_stroke_move(&pn, cam.viewProj, hx);
+                }
+                painter_stroke_end(&pn);
+                painter_readback(&pn, tp3->target, a3);
+                u64 ch3 = 0;
+                for (size_t i = 0; i < n3 / 4; i++) if (memcmp(b3 + i * 4, a3 + i * 4, 4)) ch3++;
+                ts_log(ch3 > 0 ? TS_LOG_INFO : TS_LOG_ERROR,
+                       "pan + stroke: begin=%d pick (%d,%d) changed %llu texel(s) on target %u",
+                       sb3 ? 1 : 0, cxs, cys, (unsigned long long)ch3, tp3->target);
+                if (!ch3 || !sb3) fails++;
+                free(b3); free(a3);
+            }
+
+            // F must give back the framing the run started with, byte for byte: a reset
+            // that only looks right (target home, dist still panned-out) is a silent trap.
+            cam_reset(&cam);
+            apply_cam_args(&cam, a, a.width, a.height);
+            bool restored = memcmp(cam.viewProj.m, saved.viewProj.m, sizeof(M4)) == 0;
+            ts_log(restored ? TS_LOG_INFO : TS_LOG_ERROR, "cam reset: viewProj %s to the startup framing",
+                   restored ? "identical" : "DIFFERS");
+            if (!restored) fails++;
+        }
+
         free(before); free(after);
         ts_log(fails ? TS_LOG_ERROR : TS_LOG_INFO, "selftest: %d failure(s)", fails);
         view_destroy(&view); painter_destroy(&pn); mesh_free(&mesh); gfx_destroy(&gfx);
@@ -1659,8 +1829,11 @@ int main(int argc, char** argv) {
         if (!win.lmb) uiDrag = false;
         bool uiHolds = overUI || uiDrag;
 
-        // Right/middle drag orbits; left drag paints. Kept disjoint so a stroke can never
-        // rotate the camera mid-paint (which would change texel ownership under the brush).
+        // Right drag orbits, middle drag pans, Shift+right drag pans as well (a laptop
+        // trackpad gives no middle button). Left drag paints and is kept disjoint from
+        // all of it: the camera must never move while a stroke is open, because the
+        // ownership depth map every stamp is tested against was built for the camera that
+        // began the stroke (see ensure_ownership).
         // Every wheel notch logs its own decision. Without this, "the panel no longer
         // steals the wheel" is only checkable by a human at the keyboard; with it, a
         // scripted PostMessage test can prove dist changed only over the viewport.
@@ -1669,8 +1842,28 @@ int main(int argc, char** argv) {
             if (!uiHolds) cam_orbit(&cam, 0, 0, win.wheel);
             if (a.logInput) ts_log(TS_LOG_INFO, "wheel %+d at (%d,%d) overUI=%d -> dist %.2f -> %.2f, panelScrollY=%u",
                    win.wheel, win.mx, win.my, uiHolds ? 1 : 0, before, cam.dist, app.panelScrollY);
-        } else if (!uiHolds && (win.rmb || win.mmb) && !win.lmb) {
-            cam_orbit(&cam, win.dx, win.dy, 0);
+        } else if (!uiHolds && !win.lmb && (win.rmb || win.mmb)) {
+            if (win.mmb || win.shift) {
+                Vec3 before = cam.target;
+                cam_pan(&cam, win.dx, win.dy, win.w, win.h);
+                if (a.logInput) ts_log(TS_LOG_INFO, "pan %+d,%+d at (%d,%d) overUI=%d -> target %.2f -> %.2f (clamp %.2f)",
+                       win.dx, win.dy, win.mx, win.my, uiHolds ? 1 : 0,
+                       v3len(v3sub(before, cam.home)), v3len(v3sub(cam.target, cam.home)),
+                       cam.dist * tanf(cam.fov * 0.5f));
+            } else {
+                cam_orbit(&cam, win.dx, win.dy, 0);
+            }
+        }
+        // "Reset view": the panel button (deferred, as with pendingModel -- build_ui never
+        // owns the Camera) or the F key. F is ignored while a text field has the keyboard
+        // (typing an 'f' into the vehicle id must not move the camera) and while a stroke is
+        // open, for the same reason the drags are gated: mid-stroke camera motion invalidates
+        // the ownership depth map the rest of the stroke would be tested against.
+        if ((app.resetView || (win.keyF && !win.uiTextFocus)) && !painting) {
+            app.resetView = false;
+            cam_reset(&cam);
+            if (a.logInput) ts_log(TS_LOG_INFO, "view reset -> target (%.2f, %.2f, %.2f) dist %.2f",
+                   cam.target.x, cam.target.y, cam.target.z, cam.dist);
         }
         if (a.projScale != 1.0f) { /* diagnostic only */ }
         cam_update(&cam, (f32)win.w / (f32)(win.h ? win.h : 1));
@@ -1806,7 +1999,7 @@ int main(int argc, char** argv) {
             const char* sl = strrchr(app.pendingModel, '\\');
             snprintf(base, sizeof(base), "%s", sl ? sl + 1 : app.pendingModel);
             if (swap_model(&gfx, &mesh, &view, &pn, &cam, &app, a, app.pendingModel,
-                           (f32)sc.w / (f32)(sc.h ? sc.h : 1)))
+                           win.w, win.h))
                 snprintf(app.lastLoadMsg, sizeof(app.lastLoadMsg), TS(LOAD_OK), base);
             else
                 snprintf(app.lastLoadMsg, sizeof(app.lastLoadMsg), TS(LOAD_FAIL), base);

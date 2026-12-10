@@ -46,11 +46,15 @@ build\thunderskin.exe
 
 **In-window controls**:
 
-- Left drag paints / right drag orbits / wheel zooms / `Ctrl+Z` undo / `ESC` quit
+- Left drag paints / right drag orbits / **middle drag pans** (`Shift`+right drag on a laptop) /
+  wheel zooms / `F` resets the view / `Ctrl+Z` undo / `ESC` quit
+- Panning tracks the cursor **1:1 in screen pixels** (in the framing plane) and is limited to what
+  is visible: the vehicle can be pushed to the edge of the frame but never out of it, and zooming
+  in shrinks the pan range — which is what close-up brush work wants.
 - The sidebar is draggable; over it the wheel scrolls the panel instead of zooming, and dragging
   a slider never paints on the model
 - Text fields support IME input (the candidate window follows the caret; Chinese typing works)
-- Panel: load model, switch language, brush settings, layer stack, camo, export + validate
+- Panel: load model, reset view, switch language, brush settings, layer stack, camo, export + validate
 
 ## Export: making the skin work in-game
 
@@ -111,7 +115,8 @@ usage: thunderskin.exe [options]
   --ui-scroll <px>        force the sidebar scroll offset (screenshot aid)
   --brush-mode <0|1|2>    initial brush mode: colour / mask / decal stamp
   --decal-res <1|2|4>     layer-resolution supersample factor
-  --dist/--yaw/--pitch    initial camera pose; --proj-scale matrix-delivery diagnostic;
+  --dist/--yaw/--pitch    initial camera pose; --pan-x/--pan-y initial pan in screen
+                          pixels; --proj-scale matrix-delivery diagnostic;
                           --no-vsync; --no-ui
 ```
 
