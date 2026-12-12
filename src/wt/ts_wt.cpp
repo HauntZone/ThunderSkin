@@ -56,8 +56,18 @@ bool wt_template_load(TsTemplate* t, const char* folder) {
 
     Arena a; arena_init(&a, 4u << 20);
     size_t len = 0;
-    char* text = (char*)ts_read_file(&a, blkPath, &len);
-    if (!text) { snprintf(t->note, sizeof(t->note), "cannot read %s", blkPath); arena_free(&a); return false; }
+    char* raw = (char*)ts_read_file(&a, blkPath, &len);
+    if (!raw) { snprintf(t->note, sizeof(t->note), "cannot read %s", blkPath); arena_free(&a); return false; }
+    // ts_read_file pushes exactly len bytes, so raw[len] sits OUTSIDE the arena's
+    // accounting -- and the first block copy below (align 1) returns exactly that
+    // address, eating any terminator written there. File text and block copies then
+    // concatenate into one long string: after the last real block the scanner walks
+    // into the FIRST block's copy and parses it again, so every loaded template grew
+    // a duplicate of its first rule at the end (measured on a real game template:
+    // 6 rules -> 7, bug #25). Copy into a buffer whose terminator the arena owns.
+    char* text = (char*)arena_push(&a, len + 1, 16);
+    if (!text) { snprintf(t->note, sizeof(t->note), "out of memory reading %s", blkPath); arena_free(&a); return false; }
+    memcpy(text, raw, len);
     text[len] = 0;
 
     const char* p = text;
@@ -231,6 +241,20 @@ bool wt_set_vehicle_id(TsTemplate* t, const char* vehicleId) {
     return false;
 }
 
+bool wt_rule_matches(const char* fromPattern, const char* texName) {
+    if (!fromPattern || !texName || !texName[0]) return false;   // nameless target: nothing to match
+    // Only the file part of the name takes part: an OBJ mtlName can carry a directory
+    // ("textures/object_122tm_body_c_ussr_camo_green.jpg").
+    const char* base = strrchr(texName, '/');
+    const char* bs = strrchr(texName, '\\');
+    if (bs && (!base || bs > base)) base = bs;
+    base = base ? base + 1 : texName;
+    size_t stem = 0;
+    while (fromPattern[stem] && fromPattern[stem] != '*') stem++;
+    if (!stem) return false;                                     // "*": refuse to match everything
+    return _strnicmp(base, fromPattern, stem) == 0;
+}
+
 // ---------------------------------------------------------------------------
 // Validation
 // ---------------------------------------------------------------------------
@@ -288,7 +312,7 @@ static bool ascii_ok(const char* name) {
     return true;
 }
 
-void wt_validate(TsReport* rep, const char* folder, const TsTemplate* t, bool isAircraft) {
+void wt_validate(TsReport* rep, const char* folder, const TsTemplate* t, bool isAircraft, u32 skippedRules) {
     ZeroMemory(rep, sizeof(*rep));
 
     // Exactly one .blk in the archive. Both scans are W-family: with FindFirstFileA on
@@ -376,6 +400,13 @@ void wt_validate(TsReport* rep, const char* folder, const TsTemplate* t, bool is
     if (rep->totalBytes > cap)
         add_issue(rep, TS_V_WARN, "archive is %.1f MB; recommended limit is %llu MB",
                   rep->totalBytes / 1048576.0, cap >> 20);
+
+    // Rules that never became files must be visible in the report: a 5-file export
+    // driven by a 6-rule template is a partial skin, and "no problems found" would
+    // read as a complete one.
+    if (skippedRules)
+        add_issue(rep, TS_V_WARN, "%u template rule(s) matched no paint target and were omitted from the .blk",
+                  skippedRules);
 
     if (!rep->count) add_issue(rep, TS_V_OK, "no problems found (%u rules, %.1f MB)", t->ruleCount, rep->totalBytes / 1048576.0);
 }

@@ -23,6 +23,7 @@
 #include "../app/ts_locale.h"
 
 #include "../../vendor/stb_image_write.h"   // implementation in src/tex/ts_stbw.cpp
+#include "../../vendor/stb_image.h"          // implementation in src/tex/ts_stb.cpp
 #include <stdio.h>
 #include <stdlib.h>
 #include <direct.h>
@@ -43,6 +44,7 @@ static void usage() {
         "  --vehicle <id>          vehicle internal id, i.e. the .blk base name\n"
         "  --template <dir>        a game-generated UserSkins template folder to take\n"
         "                          the from: patterns from (strongly recommended)\n"
+        "  --aircraft              validate with aircraft rules (alpha mask, 8192)\n"
         "  --lang <zh|en>          UI language (default: the system UI language)\n"
         "  --no-cjk-font           do not merge a Chinese face into the UI font atlas\n"
         "                          (saves ~190 ms and an 8 MB atlas; turns Chinese\n"
@@ -77,6 +79,7 @@ struct Args {
     const char* vehicle = 0;
     const char* tmpl = 0;
     const char* lang = 0;          // NULL = follow the system UI language
+    bool aircraft = false;         // validator rules differ per vehicle class
     u32 width = 1280, height = 800;
     u32 frames = 1;
     bool headless = false;
@@ -135,6 +138,7 @@ static bool parse_args(int argc, char** argv, Args* a) {    for (int i = 1; i < 
         else if (!strcmp(s, "--fmt")) { a->fmt = need(s); }
         else if (!strcmp(s, "--vehicle")) { a->vehicle = need(s); }
         else if (!strcmp(s, "--template")) { a->tmpl = need(s); }
+        else if (!strcmp(s, "--aircraft")) { a->aircraft = true; }
         else if (!strcmp(s, "--lang")) { a->lang = need(s); }
         else if (!strcmp(s, "--no-cjk-font")) { a->noCjkFont = true; }
         else if (!strcmp(s, "--log-input")) { a->logInput = true; }
@@ -252,12 +256,130 @@ struct AppState {
                                // switch, ...
     u32 renameCount = 0;       // game-name foldings from the last export, one row each:
     char renames[4][128] = {}; // a single long line would be clipped by the panel width
+    bool aircraft = false;     // vehicle class for the validator: aircraft carry the
+                               // alpha-mask and 8192 rules, ground vehicles do not
     bool textFocus = false;    // a text field owns the keyboard this frame
     bool textDefocus = false;  // ESC was pressed while typing: drop focus after nk_begin
     bool langPending = false;  // the language button was pressed; applied after nk_end
     bool resetView = false;    // the "reset view" button: the frame loop owns the Camera,
                                // build_ui only records the request (as with pendingModel)
 };
+
+// ---------------------------------------------------------------------------
+// Content matching: the pairing key for nameless models.
+
+// A GLB from the community pipeline can carry no image or material names at all
+// (the 122 sample: 42 images, 16 materials, zero names), so from: patterns have
+// nothing to bite on and a loaded game template matches nothing -- the export
+// then either refuses (honest) or, before bug #26's fix, guessed positionally
+// (catastrophic). A game template folder does NOT carry the camo-baked diffuse
+// our atlases hold: "Create Camouflage Example" dumps the base diffuse under a
+// different camo palette (measured: mean RGB distance ~65 in every orientation,
+// bug #27), so pixel comparison cannot pair them. What the two DO share is
+// STRUCTURE: the same UV island layout, hence the same island edges. The probe
+// below is therefore a palette-invariant one: box luminance to 64x64, take the
+// gradient magnitude, normalise by its mean. Identity pairs then sit near zero
+// and wrong pairs (different island layouts) far above the margin; a featureless
+// texture (the camo tile) is refused outright. Aspect must match exactly
+// (cross-multiplied), and the distance must beat the runner-up by a margin --
+// an ambiguous match is skipped with a warning, never guessed. Targets that DO
+// carry names never enter this path: names stay authoritative wherever they exist.
+struct ContentProbe {
+    u32 w, h;
+    bool featureless;
+    f32 g[64 * 64];
+};
+
+// Accept ceiling and runner-up margin for the mean normalised-gradient distance.
+// Measured on the real 122 game template (bug #27): the five identity pairs sit at
+// 0.26..0.56 with runner-up margins 0.24..0.62, while every wrong pair and the camo
+// tile land at >=0.70 -- MAX cuts above the worst identity, MARGIN below the worst
+// identity margin, so both gates have room and an ambiguous case still refuses.
+static const f32 TS_CONTENT_MAX = 0.60f;
+static const f32 TS_CONTENT_MARGIN = 0.15f;
+
+static void probe_grad(const u8* rgba, u32 w, u32 h, ContentProbe* out) {
+    out->w = w; out->h = h;
+    f32 lum[64 * 64];
+    for (u32 y = 0; y < 64; y++) {
+        u32 y0 = y * h / 64, y1 = (y + 1) * h / 64; if (y1 <= y0) y1 = y0 + 1;
+        for (u32 x = 0; x < 64; x++) {
+            u32 x0 = x * w / 64, x1 = (x + 1) * w / 64; if (x1 <= x0) x1 = x0 + 1;
+            f32 acc = 0; u32 n = 0;
+            for (u32 yy = y0; yy < y1 && yy < h; yy++)
+                for (u32 xx = x0; xx < x1 && xx < w; xx++) {
+                    const u8* s = rgba + ((size_t)yy * w + xx) * 4;
+                    acc += 0.2126f * s[0] + 0.7152f * s[1] + 0.0722f * s[2]; n++;
+                }
+            lum[y * 64 + x] = n ? acc / (f32)n : 0.0f;
+        }
+    }
+    f32 mean = 0;
+    for (u32 y = 0; y < 64; y++)
+        for (u32 x = 0; x < 64; x++) {
+            f32 gx = (x + 1 < 64) ? lum[y * 64 + x + 1] - lum[y * 64 + x] : 0.0f;
+            f32 gy = (y + 1 < 64) ? lum[(y + 1) * 64 + x] - lum[y * 64 + x] : 0.0f;
+            if (gx < 0) gx = -gx;
+            if (gy < 0) gy = -gy;
+            out->g[y * 64 + x] = gx + gy;
+            mean += out->g[y * 64 + x];
+        }
+    mean /= (f32)(64 * 64);
+    out->featureless = mean < 0.75f;      // a flat tile carries no layout to match on
+    if (mean > 1e-4f) for (u32 i = 0; i < 64 * 64; i++) out->g[i] /= mean;
+}
+
+// The template's texture files arrive through the W-family path (the folder can
+// be Chinese), then stb decodes from memory: stbi's own fopen is ACP and would
+// silently "find" nothing on a CJK path -- the FindFirstFileA family of trap.
+// TGA support in the vendored stb build is deliberate: game templates ship .tga.
+static bool probe_decode_file(const char* path, ContentProbe* out) {
+    FILE* f = ts_fopen(path, "rb");
+    if (!f) return false;
+    fseek(f, 0, SEEK_END); long sz = ftell(f); fseek(f, 0, SEEK_SET);
+    if (sz <= 0 || sz > (512 << 20)) { fclose(f); return false; }
+    u8* buf = (u8*)malloc((size_t)sz);
+    if (!buf) { fclose(f); return false; }
+    size_t got = fread(buf, 1, (size_t)sz, f);
+    fclose(f);
+    int w = 0, h = 0, ch = 0;
+    u8* px = (got == (size_t)sz) ? stbi_load_from_memory(buf, (int)got, &w, &h, &ch, 4) : 0;
+    free(buf);
+    if (!px || w <= 0 || h <= 0) { if (px) stbi_image_free(px); return false; }
+    probe_grad(px, (u32)w, (u32)h, out);
+    stbi_image_free(px);
+    return true;
+}
+
+static bool probe_of_target(Painter* pn, TargetPaint* tp, ContentProbe* out) {
+    u8* buf = (u8*)malloc((size_t)tp->w * tp->h * 4);
+    if (!buf) return false;
+    bool ok = tex_readback_rgba8(pn->gfx, &tp->base, buf);
+    if (ok) probe_grad(buf, tp->w, tp->h, out);
+    free(buf);
+    return ok;
+}
+
+static f32 probe_dist(const ContentProbe* a, const ContentProbe* b) {
+    f32 s = 0;
+    for (u32 i = 0; i < 64 * 64; i++) { f32 d = a->g[i] - b->g[i]; s += d < 0 ? -d : d; }
+    return s / (f32)(64 * 64);
+}
+
+static bool probe_aspect_same(const ContentProbe* a, u32 w, u32 h) {
+    return (u64)a->w * h == (u64)w * a->h;   // exact: 2048x1024 and 1024x512 are the same aspect
+}
+
+// DDS header width/height without decoding anything (validation and test locks).
+static bool dds_dims(const char* path, u32* w, u32* h) {
+    FILE* f = ts_fopen(path, "rb");
+    if (!f) return false;
+    u8 hd[20]; size_t g = fread(hd, 1, 20, f); fclose(f);
+    if (g < 20 || memcmp(hd, "DDS ", 4)) return false;
+    *h = (u32)hd[12] | ((u32)hd[13] << 8) | ((u32)hd[14] << 16) | ((u32)hd[15] << 24);
+    *w = (u32)hd[16] | ((u32)hd[17] << 8) | ((u32)hd[18] << 16) | ((u32)hd[19] << 24);
+    return true;
+}
 
 // Runs the export: read every composited target, write it in the chosen format under
 // the names the .blk expects, emit the .blk, then validate against the official rules.
@@ -266,7 +388,11 @@ struct AppState {
 // itself with the original template would compare .tga expectations against .dds files.
 static int run_export(Painter* pn, TsTemplate* tmpl, AppState* st, const char* fmt, Arena* scratch,
                       TsReport* outReport = 0) {
-    if (!tmpl->loaded || tmpl->ruleCount == 0) { ts_log(TS_LOG_ERROR, "export: no template rules"); return 1; }
+    if (!tmpl->loaded || tmpl->ruleCount == 0) {
+        ts_log(TS_LOG_ERROR, "export: no template rules");
+        st->lastExportOk = 0;
+        return 1;
+    }
 
     // A folded name is the difference between "the game cannot load this" and a
     // working skin, and it changes what the user typed -- so it has to be said out
@@ -306,48 +432,116 @@ static int run_export(Painter* pn, TsTemplate* tmpl, AppState* st, const char* f
     }
 
     // The .blk must name the files we actually write, so the extension follows the
-    // chosen format. Work on a copy so the template keeps its original names.
+    // chosen format, and rules that match no paint target are DROPPED from the copy:
+    // a .blk referencing a file that was never written is exactly what the validator
+    // (rightly) fails the folder on. The template itself keeps its original names.
     TsTemplate out = *tmpl;
+    out.ruleCount = 0;
     const char* ext = !strcmp(fmt, "tga") ? ".tga" : ".dds";
-    for (u32 i = 0; i < out.ruleCount; i++) {
-        char* dot = strrchr(out.rules[i].to, '.');
-        if (dot) *dot = 0;
-        strncat(out.rules[i].to, ext, sizeof(out.rules[i].to) - strlen(out.rules[i].to) - 1);
-    }
 
-    u32 written = 0;
-    for (u32 i = 0; i < out.ruleCount; i++) {
-        const TsRule& ru = out.rules[i];
-        // Match a rule to a paint target by looking for the target's texture name inside
-        // the from: pattern. Without a game template this is heuristic by construction.
+    u32 written = 0, skipped = 0;
+    static ContentProbe tprobe[TS_MAX_TARGETS];   // per-run base-texture probes
+    static bool thave[TS_MAX_TARGETS];
+    for (u32 k = 0; k < TS_MAX_TARGETS; k++) thave[k] = false;
+    for (u32 i = 0; i < tmpl->ruleCount; i++) {
+        const TsRule& ru = tmpl->rules[i];
         TargetPaint* tp = 0;
-        for (u32 k = 0; k < pn->tpCount; k++) {
-            const char* name = pn->mesh->targets[pn->tp[k].target].mtlName;
-            if (name[0] && strstr(ru.from, name)) { tp = &pn->tp[k]; break; }
+        if (tmpl->synthesized) {
+            // A synthesised template has exactly one rule per paintable target, in
+            // target order, and its names may be folded past recognition (a CJK
+            // material name always is) -- index pairing is the only mapping that
+            // exists, and by construction it is the right one.
+            if (i < pn->tpCount) tp = &pn->tp[i];
+        } else {
+            // A loaded game template carries the game's INTERNAL texture names in
+            // from: ("object_122tm_body_c*"); match the pattern stem as a prefix of
+            // the target's texture name (wt_rule_matches). Positional pairing here
+            // is forbidden and was measured to be catastrophic: .blk rule order has
+            // nothing to do with target order, so the old tp[i] fallback silently
+            // wrote the 256x256 headlight atlas into object_122tm_body.dds (and
+            // every check still passed, bug #26). No match -> skip and say so.
+            for (u32 k = 0; k < pn->tpCount; k++) {
+                const char* name = pn->mesh->targets[pn->tp[k].target].mtlName;
+                if (wt_rule_matches(ru.from, name)) { tp = &pn->tp[k]; break; }
+            }
+            // Content fallback for NAMELESS targets (bug #27): the template folder
+            // ships the game's own textures, and a target's base atlas is a
+            // resampled copy of exactly one of them. Aspect gate + margin keep this
+            // a measurement, not a guess.
+            if (!tp && tmpl->folder[0]) {
+                char rpath[600];
+                snprintf(rpath, sizeof(rpath), "%s/%s", tmpl->folder, ru.to);
+                ContentProbe rp;
+                if (probe_decode_file(rpath, &rp) && !rp.featureless) {
+                    f32 best = 1e9f, second = 1e9f; TargetPaint* bt = 0;
+                    for (u32 k = 0; k < pn->tpCount && k < TS_MAX_TARGETS; k++) {
+                        TargetPaint* tk = &pn->tp[k];
+                        if (pn->mesh->targets[tk->target].mtlName[0]) continue;  // names stay authoritative
+                        if (!probe_aspect_same(&rp, tk->w, tk->h)) continue;
+                        if (!thave[k]) thave[k] = probe_of_target(pn, tk, &tprobe[k]);
+                        if (!thave[k] || tprobe[k].featureless) continue;
+                        f32 d = probe_dist(&rp, &tprobe[k]);
+                        if (d < best) { second = best; best = d; bt = tk; }
+                        else if (d < second) second = d;
+                    }
+                    if (bt && best <= TS_CONTENT_MAX && (second - best) >= TS_CONTENT_MARGIN) {
+                        tp = bt;
+                        ts_log(TS_LOG_INFO,
+                               "export: rule %u (from '%s') matched target %u by texture content (dist %.3f, runner-up %.3f)",
+                               i, ru.from, tp->target, best, second);
+                    } else if (bt) {
+                        ts_log(TS_LOG_WARN,
+                               "export: rule %u (from '%s') content match not conclusive (best %.3f on target %u, runner-up %.3f) -- skipped",
+                               i, ru.from, best, bt->target, second);
+                    }
+                }
+            }
         }
-        // A synthesised template has exactly one rule per paintable target, in target
-        // order. Once a name was folded to a game-safe one (a Chinese material name
-        // always is), the substring match above cannot work any more -- falling back to
-        // the index keeps the right texture in the right file instead of exporting
-        // target 0 into every name.
-        if (!tp && tmpl->synthesized && i < pn->tpCount) tp = &pn->tp[i];
-        if (!tp && pn->tpCount) tp = &pn->tp[i < pn->tpCount ? i : 0];
-        if (!tp) continue;
+        if (!tp) {
+            skipped++;
+            ts_log(TS_LOG_WARN, "export: rule %u (from '%s') matched no paint target -- omitted from the export%s",
+                   i, ru.from,
+                   tmpl->synthesized ? "" : " (target textures nameless? the .obj of the same model keeps file names)");
+            continue;
+        }
+
+        TsRule& o = out.rules[out.ruleCount++];
+        o = ru;
+        char* dot = strrchr(o.to, '.');
+        if (dot) *dot = 0;
+        strncat(o.to, ext, sizeof(o.to) - strlen(o.to) - 1);
 
         size_t bytes = (size_t)tp->w * tp->h * 4;
         u8* px = (u8*)arena_push(scratch, bytes, 16);
-        if (!px || !painter_readback(pn, tp->target, px)) { ts_log(TS_LOG_ERROR, "export: readback failed"); return 1; }
+        if (!px || !painter_readback(pn, tp->target, px)) {
+            ts_log(TS_LOG_ERROR, "export: readback failed"); st->lastExportOk = 0; return 1;
+        }
 
         char path[512];
-        snprintf(path, sizeof(path), "%s/%s", st->exportDir, ru.to);
-        if (!wt_write_texture(path, fmt, px, tp->w, tp->h, scratch)) { ts_log(TS_LOG_ERROR, "export: write %s failed", path); return 1; }
+        snprintf(path, sizeof(path), "%s/%s", st->exportDir, o.to);
+        if (!wt_write_texture(path, fmt, px, tp->w, tp->h, scratch)) {
+            ts_log(TS_LOG_ERROR, "export: write %s failed", path); st->lastExportOk = 0; return 1;
+        }
         written++;
     }
-    if (!written) { ts_log(TS_LOG_ERROR, "export: nothing written"); return 1; }
-    if (!wt_template_write(&out, st->exportDir)) return 1;
+    if (!written) {
+        ts_log(TS_LOG_ERROR, "export: nothing written -- none of the %u template rule(s) matched a paint target",
+               tmpl->ruleCount);
+        st->lastExportOk = 0;
+        if (outReport) {
+            ZeroMemory(outReport, sizeof(*outReport));
+            outReport->count = 1;
+            outReport->worst = TS_V_ERROR;
+            outReport->issues[0].severity = TS_V_ERROR;
+            snprintf(outReport->issues[0].msg, sizeof(outReport->issues[0].msg),
+                     "nothing written: no template rule matched a paint target");
+        }
+        return 1;
+    }
+    if (!wt_template_write(&out, st->exportDir)) { st->lastExportOk = 0; return 1; }
 
     TsReport rep;
-    wt_validate(&rep, st->exportDir, &out, false);
+    wt_validate(&rep, st->exportDir, &out, st->aircraft, skipped);
     if (outReport) *outReport = rep;
     st->lastExportOk = (rep.worst == TS_V_ERROR) ? 0 : 1;
     st->exportedFiles = written;
@@ -722,9 +916,20 @@ static void build_ui(NkD3D11* n, Painter* pn, TsTemplate* tmpl, AppState* st,
     noteFocus();
     nk_edit_string_zero_terminated(c, NK_EDIT_FIELD, st->vehicle, sizeof(st->vehicle), nk_filter_default);
     noteFocus();
+    // Vehicle class only changes the VALIDATOR rules (aircraft: alpha must stay
+    // mostly white and 8192 sides are allowed); the .blk mechanics are identical
+    // for every class, and the from: names come from the template either way.
+    nk_layout_row_dynamic(c, (f32)20 * scale, 1);
+    st->aircraft = nk_check_label(c, TS(AIRCRAFT_CHK), st->aircraft) != 0;
     nk_layout_row_dynamic(c, (f32)22 * scale, 2);
     if (nk_button_label(c, TS(LOAD_TEMPLATE))) {
-        if (st->tmplDir[0]) wt_template_load(tmpl, st->tmplDir);
+        if (st->tmplDir[0]) {
+            wt_template_load(tmpl, st->tmplDir);
+            // On failure the TEMPLATE line just falls back to "none (synthesise on
+            // export)", which reads as "the button did nothing". The note line carries
+            // the reason (no .blk found / unreadable) -- same rule as lastLoadMsg.
+            if (!tmpl->loaded) snprintf(st->note, sizeof(st->note), "%s", tmpl->note);
+        }
     }
     if (nk_button_label(c, TS(DO_EXPORT))) {
         if (!tmpl->loaded) {
@@ -822,6 +1027,7 @@ int main(int argc, char** argv) {
     snprintf(st.modelPath, sizeof(st.modelPath), "%s", a.load);
     snprintf(st.exportDir, sizeof(st.exportDir), "%s", a.exportDir ? a.exportDir : "out/skin");
     snprintf(st.fmt, sizeof(st.fmt), "%s", a.fmt);
+    st.aircraft = a.aircraft;
     if (a.vehicle) snprintf(st.vehicle, sizeof(st.vehicle), "%s", a.vehicle);
     if (a.tmpl) snprintf(st.tmplDir, sizeof(st.tmplDir), "%s", a.tmpl);
 
@@ -1499,6 +1705,195 @@ int main(int argc, char** argv) {
             snprintf(st.exportDir, sizeof(st.exportDir), "%s", savedDir);
         }
 
+        // ---- game template round trip (bugs #25/#26). Both failures were SILENT:
+        // the parser appended a duplicate of the template's first rule (the align-1
+        // block copies landed exactly on the text terminator and ate it, so file and
+        // copies concatenated into one string the scanner walked twice), and
+        // run_export paired unmatched rules positionally -- a real 6-rule template
+        // exported the 256^2 headlight atlas as object_122tm_body with the validator
+        // all green and exit 0.
+        TsTemplate tt; ZeroMemory(&tt, sizeof(tt));
+        {
+            ensure_dir("out/selftest_tmpl");
+            // Mirrors the real game template's shape exactly: CRLF, blank lines,
+            // "replace_tex{" with no space, and NO trailing newline. The duplication
+            // fires on every template, but the lock reproduces the measured trigger.
+            static const char blkFixture[] =
+                "name:t=\"user\"\r\n"
+                "\r\n"
+                "replace_tex{\r\n"
+                "  from:t=\"ussr_camo_green*\"\r\n"
+                "  to:t=\"ussr_camo_green.tga\"\r\n"
+                "}\r\n"
+                "\r\n"
+                "set_tex{\r\n"
+                "  from:t=\"object_122tm_body_c*\"\r\n"
+                "  to:t=\"object_122tm_body.tga\"\r\n"
+                "  param:t=\"camo_skin_tex\"\r\n"
+                "}\r\n"
+                "set_tex{\r\n"
+                "  from:t=\"object_122tm_gun_c*\"\r\n"
+                "  to:t=\"object_122tm_gun.tga\"\r\n"
+                "  param:t=\"camo_skin_tex\"\r\n"
+                "}";   // no trailing newline, like the real file
+            FILE* bf = ts_fopen("out/selftest_tmpl/cn_object_122tm.blk", "wb");
+            if (bf) { fwrite(blkFixture, 1, sizeof(blkFixture) - 1, bf); fclose(bf); }
+            bool ld = bf != 0 && wt_template_load(&tt, "out/selftest_tmpl");
+            bool exact = ld && !tt.synthesized && tt.ruleCount == 3 &&
+                         strcmp(tt.vehicleId, "cn_object_122tm") == 0 &&
+                         tt.rules[0].kind == TS_TK_REPLACE && !tt.rules[0].camoSkinTex &&
+                         !strcmp(tt.rules[0].from, "ussr_camo_green*") &&
+                         !strcmp(tt.rules[0].to, "ussr_camo_green.tga") &&
+                         tt.rules[1].kind == TS_TK_SET && tt.rules[1].camoSkinTex &&
+                         !strcmp(tt.rules[1].from, "object_122tm_body_c*") &&
+                         tt.rules[2].kind == TS_TK_SET && tt.rules[2].camoSkinTex &&
+                         !strcmp(tt.rules[2].from, "object_122tm_gun_c*") &&
+                         !strcmp(tt.rules[2].to, "object_122tm_gun.tga");
+            ts_log(exact ? TS_LOG_INFO : TS_LOG_ERROR,
+                   "template parse: %u rule(s), vehicle '%s', last from '%s' -- expected exactly 3 in order, no duplicated tail",
+                   tt.ruleCount, tt.vehicleId,
+                   tt.ruleCount ? tt.rules[tt.ruleCount - 1].from : "-");
+            if (!exact) fails++;
+        }
+        {
+            // The matcher's decision table, including the two ways substring logic
+            // gets it wrong: a 39-char name never fits inside a 20-char pattern, and
+            // "ussr_camo_green*" is a substring of EVERY "..._c_ussr_camo_green"
+            // name -- the camo rule stealing the body target.
+            struct MatchCase { const char* from; const char* name; bool want; };
+            static const MatchCase mc[] = {
+                { "object_122tm_body_c*", "object_122tm_body_c_ussr_camo_green.jpg", true },
+                { "object_122tm_body_c*", "textures/object_122tm_body_c_ussr_camo_green.jpg", true },
+                { "ussr_camo_green*", "object_122tm_body_c_ussr_camo_green.jpg", false },
+                { "ussr_camo_green*", "ussr_camo_green.tga", true },
+                { "object_122tm_gun_c*", "object_122tm_body_c_ussr_camo_green.jpg", false },
+                { "mg_dshkm_mount_object_122tm_c*", "mg_dshkm_c.jpg", false },
+                { "OBJECT_122TM_BODY_C*", "object_122tm_body_c_x.jpg", true },
+                { "*", "object_122tm_body_c_ussr_camo_green.jpg", false },
+                { "object_122tm_body_c*", "", false },
+            };
+            int bad = 0;
+            for (u32 q = 0; q < sizeof(mc) / sizeof(mc[0]); q++)
+                if (wt_rule_matches(mc[q].from, mc[q].name) != mc[q].want) bad++;
+            ts_log(!bad ? TS_LOG_INFO : TS_LOG_ERROR, "template match: %d/%u case(s) wrong",
+                   bad, (u32)(sizeof(mc) / sizeof(mc[0])));
+            if (bad) fails++;
+        }
+        if (tt.loaded) {
+            // Nameless model (this GLB: 42 images, 16 materials, zero names) + loaded
+            // game template = NOTHING may be written. The old code exported tp[0..2]
+            // under the template's names here: rc=0, validator green, skin wrong.
+            char savedDir2[256]; snprintf(savedDir2, sizeof(savedDir2), "%s", st.exportDir);
+            snprintf(st.exportDir, sizeof(st.exportDir), "out/selftest_tmpl_nameless");
+            ensure_dir(st.exportDir);
+            st.lastExportOk = -1;
+            TsReport rep3; ZeroMemory(&rep3, sizeof(rep3));
+            int rc3 = run_export(&pn, &tt, &st, "dds", &pn.scratch, &rep3);
+            u32 nFiles = 0;
+            char fpat[600]; snprintf(fpat, sizeof(fpat), "%s/*.*", st.exportDir);
+            TsFind fd3;
+            if (ts_find_first(fpat, &fd3)) {
+                do { if (!fd3.isDir) nFiles++; } while (ts_find_next(&fd3));
+                ts_find_close(&fd3);
+            }
+            bool honest = rc3 == 1 && nFiles == 0 && st.lastExportOk == 0;
+            ts_log(honest ? TS_LOG_INFO : TS_LOG_ERROR,
+                   "template on nameless model: rc=%d, %u file(s) in the folder, lastExportOk=%d -- must refuse, not guess",
+                   rc3, nFiles, st.lastExportOk);
+            if (!honest) fails++;
+            snprintf(st.exportDir, sizeof(st.exportDir), "%s", savedDir2);
+        }
+        {
+            // ---- content matching lock (bug #27): a nameless GLB plus a template
+            // whose folder carries RECOLOURED, RESAMPLED copies of some targets' base
+            // textures -- exactly the relation the real game template has (same UV
+            // island layout, different camo palette) -- must pair every rule onto its
+            // own target. A noise texture (rich gradients, no layout) and a flat tile
+            // (no gradients at all) must both be refused.
+            ensure_dir("out/selftest_tmpl_content");
+            const u32 pick[4] = { 0, 2, 4, 5 };
+            struct CExp { u32 target; u32 side; };
+            CExp cexp[4]; u32 nC = 0;
+            char blk[4096];
+            int bo = snprintf(blk, sizeof(blk), "name:t=\"user\"\r\n");
+            for (u32 q = 0; q < 4 && nC < 4; q++) {
+                TargetPaint* tk = 0;
+                for (u32 k = 0; k < pn.tpCount; k++) if (pn.tp[k].target == pick[q]) tk = &pn.tp[k];
+                if (!tk) continue;
+                u8* bb = (u8*)malloc((size_t)tk->w * tk->h * 4);
+                if (!bb || !tex_readback_rgba8(&gfx, &tk->base, bb)) { free(bb); continue; }
+                u32 k2 = (pick[q] == 4 || pick[q] == 5) ? 2 : 1;   // resample invariance on the 2:1 pair
+                u32 W = tk->w * k2, H = tk->h * k2;
+                u8* up = (u8*)malloc((size_t)W * H * 4);
+                if (!up) { free(bb); continue; }
+                for (u32 y = 0; y < H; y++)
+                    for (u32 x = 0; x < W; x++) {
+                        const u8* s = bb + ((size_t)(y / k2) * tk->w + (x / k2)) * 4;
+                        u8* d = up + ((size_t)y * W + x) * 4;
+                        // palette inversion: luminance edges survive, RGB distance dies
+                        d[0] = (u8)(255 - s[0]); d[1] = (u8)(255 - s[1]); d[2] = (u8)(255 - s[2]); d[3] = 255;
+                    }
+                char fn[64]; snprintf(fn, sizeof(fn), "content_probe_%u.tga", pick[q]);
+                char fp[600]; snprintf(fp, sizeof(fp), "out/selftest_tmpl_content/%s", fn);
+                tga_write_rgba8(fp, up, W, H, true);
+                bo += snprintf(blk + bo, sizeof(blk) - (size_t)bo,
+                               "\r\nset_tex{\r\n  from:t=\"content_probe_%u_c*\"\r\n  to:t=\"%s\"\r\n  param:t=\"camo_skin_tex\"\r\n}\r\n",
+                               pick[q], fn);
+                u32 S = tk->w;
+                if (tk->h != tk->w) { S = 128; while (S < (tk->w > tk->h ? tk->w : tk->h) && S < 4096) S <<= 1; }
+                cexp[nC].target = pick[q]; cexp[nC].side = S; nC++;
+                free(up); free(bb);
+            }
+            {
+                u8* nz = (u8*)malloc((size_t)512 * 512 * 4);
+                if (nz) {
+                    u64 sd = 88172645463325252ull;
+                    for (u32 i2 = 0; i2 < 512 * 512; i2++) {
+                        sd = sd * 6364136223846793005ull + 1442695040888963407ull;
+                        nz[i2 * 4 + 0] = (u8)(sd >> 33); nz[i2 * 4 + 1] = (u8)(sd >> 41);
+                        nz[i2 * 4 + 2] = (u8)(sd >> 49); nz[i2 * 4 + 3] = 255;
+                    }
+                    tga_write_rgba8("out/selftest_tmpl_content/content_noise.tga", nz, 512, 512, true);
+                    for (u32 i2 = 0; i2 < 512 * 512; i2++) {
+                        nz[i2 * 4 + 0] = 120; nz[i2 * 4 + 1] = 90; nz[i2 * 4 + 2] = 60; nz[i2 * 4 + 3] = 255;
+                    }
+                    tga_write_rgba8("out/selftest_tmpl_content/content_flat.tga", nz, 512, 512, true);
+                    free(nz);
+                }
+                bo += snprintf(blk + bo, sizeof(blk) - (size_t)bo,
+                               "\r\nset_tex{\r\n  from:t=\"content_noise_c*\"\r\n  to:t=\"content_noise.tga\"\r\n  param:t=\"camo_skin_tex\"\r\n}\r\n"
+                               "set_tex{\r\n  from:t=\"content_flat_c*\"\r\n  to:t=\"content_flat.tga\"\r\n  param:t=\"camo_skin_tex\"\r\n}\r\n");
+            }
+            FILE* cf4 = ts_fopen("out/selftest_tmpl_content/content_probe.blk", "wb");
+            if (cf4) { fwrite(blk, 1, (size_t)bo, cf4); fclose(cf4); }
+            TsTemplate t8; ZeroMemory(&t8, sizeof(t8));
+            bool ld8 = cf4 != 0 && wt_template_load(&t8, "out/selftest_tmpl_content");
+            char sd8[256]; snprintf(sd8, sizeof(sd8), "%s", st.exportDir);
+            snprintf(st.exportDir, sizeof(st.exportDir), "out/selftest_tmpl_content_out");
+            st.lastExportOk = -1;
+            TsReport rep8; ZeroMemory(&rep8, sizeof(rep8));
+            int rc8 = ld8 ? run_export(&pn, &t8, &st, "dds", &pn.scratch, &rep8) : 2;
+            u32 good8 = 0;
+            for (u32 q = 0; q < nC; q++) {
+                char p8[600]; snprintf(p8, sizeof(p8), "out/selftest_tmpl_content_out/content_probe_%u.dds", cexp[q].target);
+                u32 w8 = 0, h8 = 0;
+                if (dds_dims(p8, &w8, &h8) && w8 == cexp[q].side && h8 == cexp[q].side) good8++;
+            }
+            bool negWritten = false;
+            FILE* nf8 = ts_fopen("out/selftest_tmpl_content_out/content_noise.dds", "rb");
+            if (nf8) { negWritten = true; fclose(nf8); }
+            FILE* ff8 = ts_fopen("out/selftest_tmpl_content_out/content_flat.dds", "rb");
+            if (ff8) { negWritten = true; fclose(ff8); }
+            TsTemplate back8; ZeroMemory(&back8, sizeof(back8));
+            wt_template_load(&back8, "out/selftest_tmpl_content_out");
+            bool ok8 = ld8 && rc8 == 0 && good8 == nC && !negWritten && back8.ruleCount == nC && st.lastExportOk == 1;
+            ts_log(ok8 ? TS_LOG_INFO : TS_LOG_ERROR,
+                   "template export (content): rc=%d, %u/%u nameless targets paired by structure, noise/flat rules %s, blk %u/%u rule(s)",
+                   rc8, good8, nC, negWritten ? "WRONGLY WRITTEN" : "refused", back8.ruleCount, nC);
+            if (!ok8) fails++;
+            snprintf(st.exportDir, sizeof(st.exportDir), "%s", sd8);
+        }
+
         // ---- format parity: the same model exported as .obj must import to the SAME
         // paint targets, triangle partition and bbox as the .glb. This is the regression
         // that catches UV-rule (-v vs 1-v) and run-splitting drift in the Wavefront
@@ -1520,6 +1915,110 @@ int main(int argc, char** argv) {
                        mo.targetCount, mesh.targetCount, mo.triTotal, mesh.triTotal,
                        mo.flatTris, mesh.flatTris, bbDrift);
                 if (!same || bbDrift >= 0.01) fails++;
+
+                // ---- positive side of the template lock (bug #26): the OBJ importer
+                // keeps map_Kd file names as mtlName, so a game-shaped template
+                // ("<stem>_c*" rules built from the real names below) must map every
+                // rule onto ITS OWN target -- verified by reading each exported DDS
+                // header and comparing against that target's stretched-square size --
+                // while the camo rule (no target is named ussr_camo_green*) must be
+                // skipped, dropped from the .blk, and reported as a warning.
+                {
+                    auto stretched = [](u32 w, u32 h) -> u32 {
+                        if (w == h) return w;
+                        u32 S = 128;
+                        while (S < (w > h ? w : h) && S < 4096) S <<= 1;
+                        return S;
+                    };
+                    struct Exp { char to[128]; u32 side; };
+                    Exp exp[TS_MAX_TARGETS]; u32 nExp = 0;
+                    ensure_dir("out/selftest_tmpl_tpl");
+                    char blk[16384];
+                    int bo = snprintf(blk, sizeof(blk),
+                                      "name:t=\"user\"\r\n\r\nreplace_tex{\r\n  from:t=\"ussr_camo_green*\"\r\n"
+                                      "  to:t=\"ussr_camo_green.tga\"\r\n}\r\n");
+                    for (u32 k = 0; k < mo.targetCount && nExp + 1 < 64; k++) {
+                        if (!mo.targets[k].triCount) continue;
+                        const char* nm = mo.targets[k].mtlName;
+                        const char* cc = strstr(nm, "_c_");
+                        if (!cc) continue;                       // not a camo-capable game texture
+                        size_t stemLen = (size_t)(cc - nm) + 2;  // keep the "_c"
+                        if (stemLen > 90 || (size_t)bo + 256 >= sizeof(blk)) continue;
+                        bo += snprintf(blk + bo, sizeof(blk) - (size_t)bo,
+                                       "\r\nset_tex{\r\n  from:t=\"%.*s*\"\r\n  to:t=\"%.*s.tga\"\r\n"
+                                       "  param:t=\"camo_skin_tex\"\r\n}\r\n",
+                                       (int)stemLen, nm, (int)stemLen, nm);
+                        snprintf(exp[nExp].to, sizeof(exp[nExp].to), "%.*s.dds", (int)stemLen, nm);
+                        exp[nExp].side = stretched(mo.targets[k].res, mo.targets[k].h);
+                        nExp++;
+                    }
+                    FILE* tf = ts_fopen("out/selftest_tmpl_tpl/obj_tmpl_probe.blk", "wb");
+                    if (tf) { fwrite(blk, 1, (size_t)bo, tf); fclose(tf); }
+                    TsTemplate t5; ZeroMemory(&t5, sizeof(t5));
+                    // nExp set_tex rules + the camo replace_tex, and NO duplicated tail
+                    // (the old parser appended a copy of rule 0, making it nExp+2 with
+                    // a REPLACE in the last slot).
+                    bool parsed5 = tf && wt_template_load(&t5, "out/selftest_tmpl_tpl") &&
+                                   t5.ruleCount == nExp + 1 && t5.rules[nExp].kind == TS_TK_SET;
+                    Painter pn2; ZeroMemory(&pn2, sizeof(pn2));
+                    bool ran5 = parsed5 && painter_init(&pn2, &gfx, &mo) && painter_build_picking(&pn2);
+                    if (ran5) {
+                        char savedDir3[256]; snprintf(savedDir3, sizeof(savedDir3), "%s", st.exportDir);
+                        snprintf(st.exportDir, sizeof(st.exportDir), "out/selftest_tmpl_obj");
+                        st.lastExportOk = -1;
+                        TsReport rep5; ZeroMemory(&rep5, sizeof(rep5));
+                        int rc5 = run_export(&pn2, &t5, &st, "dds", &pn2.scratch, &rep5);
+                        auto ddsSide = [](const char* p, u32* w, u32* h) -> bool {
+                            FILE* f = ts_fopen(p, "rb");
+                            if (!f) return false;
+                            u8 hd[20]; size_t g = fread(hd, 1, 20, f); fclose(f);
+                            if (g < 20 || memcmp(hd, "DDS ", 4)) return false;
+                            *h = (u32)hd[12] | ((u32)hd[13] << 8) | ((u32)hd[14] << 16) | ((u32)hd[15] << 24);
+                            *w = (u32)hd[16] | ((u32)hd[17] << 8) | ((u32)hd[18] << 16) | ((u32)hd[19] << 24);
+                            return true;
+                        };
+                        u32 good = 0;
+                        for (u32 e = 0; e < nExp; e++) {
+                            char p[600]; snprintf(p, sizeof(p), "out/selftest_tmpl_obj/%s", exp[e].to);
+                            u32 w = 0, h = 0;
+                            if (ddsSide(p, &w, &h) && w == exp[e].side && h == exp[e].side) good++;
+                        }
+                        FILE* cf = ts_fopen("out/selftest_tmpl_obj/ussr_camo_green.dds", "rb");
+                        bool camoWritten = cf != 0;
+                        if (cf) fclose(cf);
+                        bool skipWarn = false;
+                        for (u32 q = 0; q < rep5.count; q++)
+                            if (rep5.issues[q].severity == TS_V_WARN &&
+                                strstr(rep5.issues[q].msg, "matched no paint target")) skipWarn = true;
+                        TsTemplate back; ZeroMemory(&back, sizeof(back));
+                        wt_template_load(&back, "out/selftest_tmpl_obj");
+                        bool ok5 = rc5 == 0 && good == nExp && !camoWritten && skipWarn &&
+                                   back.ruleCount == nExp && st.lastExportOk == 1;
+                        ts_log(ok5 ? TS_LOG_INFO : TS_LOG_ERROR,
+                               "template export (obj): rc=%d, %u/%u file(s) carry their own target's dimensions, "
+                               "camo rule %s, skip warning %s, exported .blk has %u/%u rule(s)",
+                               rc5, good, nExp, camoWritten ? "WRONGLY WRITTEN" : "skipped",
+                               skipWarn ? "present" : "MISSING", back.ruleCount, nExp);
+                        if (!ok5) fails++;
+                        // The class selector must actually reach the validator: aircraft
+                        // carry the alpha-mask and 8192 rules, ground vehicles do not.
+                        TsReport repA; ZeroMemory(&repA, sizeof(repA));
+                        wt_validate(&repA, "out/selftest_tmpl_obj", &back, true, 0);
+                        bool airWarn = false;
+                        for (u32 q = 0; q < repA.count; q++)
+                            if (strstr(repA.issues[q].msg, "aircraft")) airWarn = true;
+                        ts_log(airWarn ? TS_LOG_INFO : TS_LOG_ERROR,
+                               "aircraft rules: isAircraft validator %s the alpha/8192 guidance",
+                               airWarn ? "emits" : "MISSES");
+                        if (!airWarn) fails++;
+                        painter_destroy(&pn2);
+                        snprintf(st.exportDir, sizeof(st.exportDir), "%s", savedDir3);
+                    } else {
+                        ts_log(TS_LOG_ERROR, "template export (obj): setup failed (template parsed=%d, %u rules expected)",
+                               parsed5 ? 1 : 0, nExp);
+                        fails++;
+                    }
+                }
                 mesh_free(&mo);
             }
             // STL must be refused with a reason -- no UVs means no paint target, and a

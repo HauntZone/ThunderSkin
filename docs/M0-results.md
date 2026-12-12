@@ -720,3 +720,82 @@ BVH 头文件里 `bvh_sphere_query` 的注释本来就写着"限制 paint pass �
 判据：selftest 0 failure（magenta 72,612 texel、K=2 下采样 12,073、贴花像素锁改锁翼面
 起笔点）；spike1-4 exit 0；俯视取证帧 `out/wing_decal.png` 机翼笔道为圆头胶囊、直边 quad
 消失。俯视图下唯一红锁是正交俯视共面 z-fight 的 pick/beauty 像素锁误报（支持配置=默认相机）。
+
+# M6 增补十二：游戏范本首次实测——模板解析重复规则（bug #25）+ 规则→目标位置映射错误（bug #26）
+
+用户把游戏内 "Create Camouflage Example" 生成的真实范本（`cn_object_122tm`：1 条
+replace_tex 迷彩 + 5 条 set_tex）复制进仓库对照。这是 wt_template_load 分支第一次吃到
+真模板，两个静默错误当场现形：
+
+## bug #25：每份加载的模板都会在末尾多出一条重复的第一规则（6→7）
+
+`ts_read_file` 精确 push len 字节（arena_push 只对齐起点、不补尾部），`text[len]=0`
+写在 arena 记账之外的第 1 个字节上；而第一个块拷贝 `arena_push(&a, span+1, 1)`
+（align=1）**恰好返回 base+len**，memcpy 直接吃掉终止符。文件文本与全部块拷贝在 arena
+里连成一个长字符串：扫完最后一个真块后 p 落进第一个块的拷贝，把它再解析一遍。实测写出
+的 .blk 是 7 条规则，第 7 条与第 1 条逐字相同（ussr_camo_green 被写两次，第二次的内容
+覆盖第一次）。修复：读入后拷进 len+1 的新缓冲区，终止符归 arena 管。
+
+## bug #26：loaded 模板的规则按位置盲配目标，每个文件内容错位
+
+两层根因：① 122 的 GLB 42 张 image / 16 个 material 全部无名（JSON chunk 实证），
+子串匹配无从命中；② 即使有名也命不中——`strstr(ru.from, name)` 方向反了，39 字符的
+`object_122tm_body_c_ussr_camo_green.jpg` 永远塞不进 20 字符的 `object_122tm_body_c*`。
+于是每条规则都掉进 `tp[i]` 位置回退：实测 object_122tm_body.tga 写成了 256² 大灯图集
+（262KB，应为目标 0 的 2048² 车体），camo 文件被重复规则再覆盖一次——而 validator 全绿、
+exit 0，游戏里车体直接贴错图。修复：
+
+1. 新增 `wt_rule_matches`：from 模式去 `*` 取词干，与目标贴图基名（去目录）做
+   大小写不敏感**前缀**匹配；空词干（`*`）拒绝匹配一切。子串双向都实测是错的：
+   `ussr_camo_green*` 是每个 `..._c_ussr_camo_green` 名字的子串（camo 规则会偷走
+   body 目标）。
+2. **删除 loaded 模板的位置回退**——位置配对只属于 synthesized 模板（构造上规则 i =
+   目标 i）。未匹配规则：跳过 + WARN（提示换 OBJ）+ 从输出 .blk 移除（.blk 引用不存在
+   的文件会让 validator 正确报红）；全部未匹配 → rc=1、不写任何文件、lastExportOk=0。
+3. `wt_validate` 增加 skippedRules 参数，跳过的规则数以 WARN 进报告——5 文件/6 规则
+   的导出是部分皮肤，不能报 "no problems found"。
+
+OBJ（mtlName = map_Kd 文件名）+ 真实范本实测：5 条 set_tex 全部正确映射（body 2048²、
+gun/rocket_mount 1024×512→拉方 1024²、turret 1024²、mg_dshkm_mount 512²），camo 规则
+跳过且从 .blk 移除，exit 0。GLB + 范本：诚实拒绝（rc=1、目录 0 文件、逐条 WARN）。
+顺带发现：**游戏范本自带非正方 TGA**（gun/rocket_mount 2048×1024）——模板生成器按原生
+分辨率出图，正方并非游戏硬约束；我们按 wiki 拉方是更保守的选择，不改。
+
+判据：selftest 0 failure，新增四锁全绿——`template parse`（fixture 复刻真范本形状：
+CRLF/空行/无尾换行，断言 3 条不重复）、`template match`（9 例决策表，含 camo 偷 body
+的反例）、`template on nameless model`（rc=1、0 文件、lastExportOk=0）、
+`template export (obj)`（6/6 文件尺寸逐一对上自己的目标、camo 跳过、blk 规则数正确）；
+spike1-4 exit 0。
+
+# M6 增补十三：无名 GLB 配游戏模板的配对密钥——结构签名内容匹配（bug #27）+ 载具类别选择器
+
+第八轮反馈："导入游戏中无法使用，似乎是命名的问题……在范本中会标注出 object_122tm_gun
+的 _gun 这些，导出的成果却没对应上"，并猜想"飞机、坦克为两种规范，让用户选一种对应着就好"。
+
+先证伪猜想：.blk 机制在所有载具类别完全相同；逐载具不同的是**内部纹理名**（from: 模式），
+唯一来源是游戏为该载具生成的模板文件夹；与类别真正相关的只有两条**校验**规则（飞机 alpha
+必须近白、高阶飞机允许 8192）。validator 本有 isAircraft 开关而 run_export 硬编码 false——
+现改为面板复选框 + `--aircraft`。
+
+真断链：GLB 42 image / 16 material 全无名，from: 无从匹配。先试 RGB 内容匹配，实测否证：
+**范本自带的纹理不是带迷彩的 diffuse**（"Create Camouflage Example"  dump 的是另一种迷彩配色
+的 base diffuse）——游戏原始 jpg 与我们图集 id 距离 0.05（我方干净），而范本 tga 与游戏 jpg
+在**四个朝向**下都 ~64.9（排除翻转），降采样预览图实证"同一 UV 岛布局、不同配色"。
+
+于是配对键改为**配色不变的结构签名**：64×64 box 亮度 → 梯度幅值 → 按均值归一。实测矩阵
+（真范本 × 14 目标）：五个身份对 0.257..0.560 且全部显著最优（runner-up 0.753..1.077，
+margin 0.235..0.621）；错对下界 ≥0.704；camo 瓦片（近平坦）margin 过小被拒。阈值
+MAX=0.60 / MARGIN=0.15 由此取。另：宽高比交叉相乘精确门控；平坦纹理（均值梯度 <0.75）
+直接拒绝（没有可匹配的布局）；**有名目标不走此路径（名字永远权威）**；歧义跳过 + WARN，
+绝不猜。
+
+顺带三修：vendored stb 原为 STBI_ONLY_JPEG/PNG，而游戏模板纹理是 TGA → ts_stb.cpp 补
+STBI_ONLY_TGA（模型导入仍只喂 jpg/png，行为不变）；probe 读文件走 ts_fopen（W 系），中文
+范本路径不再踩 ACP 陷阱；64MB 上限恰好切掉 4096² 32bpp TGA（67108882 字节），放宽到 512MB。
+
+真范本 + GLB 端到端：5 条规则正确配对（body→t0 2048²、gun→t4、rocket→t5、turret→t2、
+mg→t9，与 OBJ ground truth 逐一相同），camo 规则诚实跳过，exit 0。
+
+判据：selftest 0 failure，新锁 `template export (content)`（fixture = 目标基贴图反色 +
+2× 重采样，复刻真范本"同布局不同配色"关系：4/4 配对 dist 0.000；噪声纹理与平坦纹理均拒）
+与 `aircraft rules`；spike1-4 exit 0；真范本 + GLB 导出与 OBJ ground truth 映射一致。

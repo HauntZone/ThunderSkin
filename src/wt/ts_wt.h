@@ -48,6 +48,16 @@ bool wt_template_write(const TsTemplate* t, const char* folder);
 // The validator and the UI must both say clearly that this is unverified.
 bool wt_template_synthesize(TsTemplate* t, const char* vehicleId, const char* const* texNames, u32 count);
 
+// Matches a rule's from: pattern (a game-internal texture name with an optional '*'
+// wildcard, e.g. "object_122tm_body_c*") against a paint target's texture name (e.g.
+// "object_122tm_body_c_ussr_camo_green.jpg"): the pattern stem (everything before the
+// first '*') must be a case-insensitive PREFIX of the name's file part. Both substring
+// directions are measurably wrong -- the name never fits inside the shorter pattern,
+// and plain substring lets "ussr_camo_green*" match every "..._c_ussr_camo_green"
+// texture (the camo rule stealing the body target). An empty stem ("*") never matches:
+// matching everything is a guess, and guessing is the synthesiser's job, not this one's.
+bool wt_rule_matches(const char* fromPattern, const char* texName);
+
 // Sets the .blk base name from user input, folding it to a legal game id and recording
 // the change in t->renames. Returns false when the name had to change (the panel must
 // then say so -- silently exporting under a different name than the user typed is the
@@ -72,7 +82,10 @@ struct TsReport {
 // Checks a prepared skin folder: exactly one .blk, every referenced texture present, no
 // unreferenced files, square power-of-two sizes in the allowed set, ASCII-only names,
 // param placement, _n via replace_tex only, and the aircraft alpha rule.
-void wt_validate(TsReport* rep, const char* folder, const TsTemplate* t, bool isAircraft);
+// `skippedRules` = template rules run_export could not map onto any paint target; they
+// are reported as a warning so a partial export never looks like a complete one.
+void wt_validate(TsReport* rep, const char* folder, const TsTemplate* t, bool isAircraft,
+                 u32 skippedRules = 0);
 
 // --- texture writing ----------------------------------------------------------
 // fmt: "dds" (DXT5/BC3 + full mip chain, the recommended export), "dds32"

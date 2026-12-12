@@ -65,6 +65,7 @@ enum { TS_LANG_EN = 0, TS_LANG_ZH = 1, TS_LANG_COUNT };
     X(TMPL_DIR,         "template folder (optional)",           "模板目录（可选）")                    \
     X(EXPORT_FORMAT,    "format",                               "格式")                                \
     X(VEHICLE_ID,       "vehicle id (.blk name)",               "载具内部名（.blk 文件名）")           \
+    X(AIRCRAFT_CHK,     "aircraft (alpha-mask + 8192 rules)",   "飞行载具（alpha 遮罩与 8192 规则）")  \
     X(LOAD_TEMPLATE,    "load template .blk",                   "载入模板 .blk")                       \
     X(DO_EXPORT,        "EXPORT + validate",                    "导出并校验")                          \
     X(EXPORT_RESULT,    "%s: %u texture(s) written to %s",      "%s：已写入 %u 张贴图到 %s")           \
